@@ -155,7 +155,6 @@ export function ResultsPanel({ poolId, title, isCreator, deckCount, onDeleted }:
   const [deleting, setDeleting] = useState(false);
   /** Creator only: permanently delete the pool and every deck in it, after confirming. */
   async function deletePool() {
-    if (!me) return;
     const decks = deckCount ?? data?.pool.decks.length ?? 0;
     const ok = await confirmInApp({
       title: 'Delete this pool?',
@@ -166,7 +165,7 @@ export function ResultsPanel({ poolId, title, isCreator, deckCount, onDeleted }:
     if (!ok) return;
     setDeleting(true);
     try {
-      await api.deletePool(poolId, me.token);
+      await api.deletePool(poolId, me?.token); // the site owner may delete pools they're not in
       notifyPoolsChanged();
       onDeleted?.();
     } catch (e: any) {

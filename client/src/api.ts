@@ -33,6 +33,8 @@ export interface Me {
   /** When no name is chosen yet: the name on their latest deck, to prefill. */
   suggestedName?: string | null;
   decks?: { poolId: string; deckId: string; token: string; playerName: string }[];
+  /** Site owner (ADMIN_EMAILS): may delete any pool, or all of them. */
+  isAdmin?: boolean;
 }
 
 export const api = {
@@ -57,7 +59,8 @@ export const api = {
       body: JSON.stringify(update),
     }).catch(() => {});
   },
-  deletePool: (poolId: string, token: string) => call<void>('DELETE', `/pools/${poolId}`, undefined, token),
+  deletePool: (poolId: string, token?: string) => call<void>('DELETE', `/pools/${poolId}`, undefined, token),
+  deleteAllPools: () => call<{ deleted: number }>('DELETE', '/pools'),
   results: (poolId: string, token: string) =>
     call<{ pool: PoolWithDecks; decks: Deck[] }>('GET', `/pools/${poolId}/results`, undefined, token),
 };

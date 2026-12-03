@@ -571,3 +571,4 @@ textarea { resize: vertical; }
 .pool-detail .locked .actions { justify-content: center; }
 .btn.danger-solid { background: #d93b30; border-color: #d93b30; color: #ffffff; }
 .btn.danger-solid:hover:not(:disabled) { background: #b92e25; border-color: #b92e25; }
+.pool-list-title { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }

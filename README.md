@@ -46,6 +46,7 @@ Settings (all have defaults in the Dockerfile):
 | `SET_CODE` | `trk` | Set to open pools from |
 | `CF_ACCESS_TEAM_DOMAIN` | (none) | Turns on sign-in through Cloudflare Access, together with `CF_ACCESS_AUD` |
 | `CF_ACCESS_AUD` | (none) | The Access application's AUD tag |
+| `ADMIN_EMAILS` | (none) | Comma-separated emails of site owners, who can delete any pool or all pools (needs sign-in on) |
 
 The server needs outbound HTTPS to `api.scryfall.com`, and players' browsers load card images from `cards.scryfall.io`.
 

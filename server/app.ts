@@ -33,6 +33,11 @@ export interface AppOptions {
    * identified only by the secret token each browser keeps.
    */
   auth?: Authenticator;
+  /**
+   * Signed-in emails with owner powers (delete any pool, or all of them).
+   * Only takes effect with sign-in on, so nobody can claim it without proving the email.
+   */
+  adminEmails?: string[];
 }
 
 /** The signed-in user's email, set by the auth middleware. */
@@ -59,7 +64,9 @@ function tokensMatch(a: string, b: string) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1000, setCode = 'trk', collation, auth }: AppOptions) {
+export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1000, setCode = 'trk', collation, auth, adminEmails = [] }: AppOptions) {
+  const admins = new Set(adminEmails.map((e) => e.trim().toLowerCase()).filter(Boolean));
+  const isAdmin = (req: Request) => !!auth && admins.has(userOf(req) ?? '');
   // Cache key changes whenever the collation's card list changes.
   const collationRefList = collation ? collationRefs(collation) : [];
   const collationKey = collation
@@ -156,24 +163,64 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
     return { row, deck: rowToDeck(row) };
   }
 
-  let setsCache: { at: number; sets: SetInfo[] } | null = null;
-  async function getSets() {
-    if (!setsCache || Date.now() - setsCache.at > 12 * 3600 * 1000) setsCache = { at: Date.now(), sets: await cards.fetchSets() };
-    return setsCache.sets;
+  /**
+   * Scryfall data, saved in the database. When the saved copy is older than `maxAgeMs` it's
+   * still used straight away while a fresh copy is fetched in the background, so a slow or
+   * down Scryfall never holds up the site. Only data that was never saved waits for Scryfall.
+   */
+  const scryfallFailedAt = new Map<string, number>();
+  const refreshing = new Set<string>();
+  const RETRY_AFTER_MS = 10 * 60 * 1000; // after a failure, don't ask again for a while
+
+  async function fetchAndSave<T>(key: string, load: () => Promise<T>): Promise<T> {
+    try {
+      const value = await load();
+      db.prepare('INSERT OR REPLACE INTO set_cache (code, fetched_at, data) VALUES (?, ?, ?)').run(key, Date.now(), JSON.stringify(value));
+      scryfallFailedAt.delete(key);
+      return value;
+    } catch (e) {
+      scryfallFailedAt.set(key, Date.now());
+      throw e;
+    }
   }
 
-  async function cached<T>(key: string, load: () => Promise<T>): Promise<T> {
+  async function cached<T>(key: string, load: () => Promise<T>, maxAgeMs = setCacheMs): Promise<T> {
     const r: any = db.prepare('SELECT * FROM set_cache WHERE code = ?').get(key);
-    if (r && Date.now() - r.fetched_at < setCacheMs) return JSON.parse(r.data);
-    const value = await load();
-    db.prepare('INSERT OR REPLACE INTO set_cache (code, fetched_at, data) VALUES (?, ?, ?)').run(key, Date.now(), JSON.stringify(value));
-    return value;
+    const failedRecently = Date.now() - (scryfallFailedAt.get(key) ?? 0) < RETRY_AFTER_MS;
+    if (r) {
+      if (Date.now() - r.fetched_at >= maxAgeMs && !failedRecently && !refreshing.has(key)) {
+        refreshing.add(key);
+        fetchAndSave(key, load)
+          .catch((e) => console.warn(`Couldn't refresh ${key} from Scryfall (${e?.message ?? e}); using saved data`))
+          .finally(() => refreshing.delete(key));
+      }
+      return JSON.parse(r.data);
+    }
+    if (failedRecently) throw new HttpError(503, 'Scryfall is unavailable right now. Please try again in a few minutes.');
+    return fetchAndSave(key, load);
   }
+
+  /** Set names to fall back on if Scryfall has never been reachable. */
+  const KNOWN_SETS: Record<string, string> = { trk: 'Star Trek' };
 
   async function currentSet(): Promise<SetInfo> {
-    const set = (await getSets()).find((s) => s.code === setCode);
-    if (!set) throw new HttpError(500, `Set ${setCode.toUpperCase()} is not available`);
-    return set;
+    let sets: SetInfo[] = [];
+    const loadSets = () => cached('sets', () => cards.fetchSets(), 24 * 3600 * 1000);
+    const saved = db.prepare("SELECT 1 FROM set_cache WHERE code = 'sets'").get();
+    if (!saved && KNOWN_SETS[setCode]) {
+      // Known set and nothing saved yet: answer now, fetch the set list in the background.
+      loadSets().catch((e) => console.warn(`Couldn't load the set list from Scryfall (${e?.message ?? e})`));
+    } else {
+      try {
+        sets = await loadSets();
+      } catch (e: any) {
+        console.warn(`Couldn't load the set list from Scryfall (${e?.message ?? e})`);
+      }
+    }
+    const set = sets.find((s) => s.code === setCode);
+    if (set) return set;
+    if (sets.length && !KNOWN_SETS[setCode]) throw new HttpError(500, `Set ${setCode.toUpperCase()} is not available`);
+    return { code: setCode, name: KNOWN_SETS[setCode] ?? setCode.toUpperCase(), releasedAt: '', setType: 'expansion', iconSvg: '' };
   }
 
   const wrap = (fn: (req: Request, res: Response) => unknown) => (req: Request, res: Response, next: NextFunction) =>
@@ -206,7 +253,7 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
       const displayName = displayNameOf(email);
       // No name yet: they'll be asked to choose one. Suggest the name on their latest deck, if any.
       const suggestedName = displayName ? null : (decks[decks.length - 1]?.playerName ?? null);
-      res.json({ authEnabled: true, email, displayName, suggestedName, decks });
+      res.json({ authEnabled: true, email, displayName, suggestedName, decks, isAdmin: isAdmin(req) });
     }),
   );
 
@@ -292,13 +339,31 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
     }),
   );
 
-  /** Delete a pool and every deck in it. Only the creator may do this. */
+  /** Owner only: delete every pool and every deck (players' accounts and names are kept). */
+  app.delete(
+    '/api/pools',
+    wrap((req, res) => {
+      if (!isAdmin(req)) throw new HttpError(403, 'Only the site owner can delete all pools');
+      db.exec('BEGIN');
+      try {
+        db.prepare('DELETE FROM decks').run();
+        const { changes } = db.prepare('DELETE FROM pools').run();
+        db.exec('COMMIT');
+        res.json({ deleted: Number(changes) });
+      } catch (e) {
+        db.exec('ROLLBACK');
+        throw e;
+      }
+    }),
+  );
+
+  /** Delete a pool and every deck in it. Only the creator (or the site owner) may do this. */
   app.delete(
     '/api/pools/:poolId',
     wrap((req, res) => {
       const pool = loadPool(req.params.poolId);
       const creator: any = pool.creatorDeckId ? db.prepare('SELECT * FROM decks WHERE id = ?').get(pool.creatorDeckId) : null;
-      if (!creator || !owns(req, creator)) throw new HttpError(403, 'Only the pool’s creator can delete it');
+      if (!isAdmin(req) && (!creator || !owns(req, creator))) throw new HttpError(403, 'Only the pool’s creator can delete it');
       db.exec('BEGIN');
       try {
         db.prepare('DELETE FROM decks WHERE pool_id = ?').run(pool.id);

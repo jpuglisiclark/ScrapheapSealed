@@ -119,4 +119,35 @@ describe('API', () => {
     await request(app).post('/api/pools').send({ createdBy: 'A', packCount: 50 }).expect(400);
     await request(app).get('/api/pools/missing').expect(404);
   });
+
+  it('keeps working when Scryfall is down: saved data is used', async () => {
+    const db = openDb(':memory:');
+    let down = false;
+    const boom = async () => {
+      throw Object.assign(new Error('Scryfall request failed (503)'), { status: 503 });
+    };
+    const source = {
+      fetchSets: async () => (down ? boom() : [{ code: 'tst', name: 'Test Set', releasedAt: '2024-01-01', setType: 'expansion', iconSvg: '' }]),
+      fetchSetCards: async () => (down ? boom() : fakeSet()),
+      fetchBasics: async () => (down ? boom() : {}),
+      fetchCards: async () => ({}),
+    };
+    // Up once (data saved, then considered stale immediately), then down.
+    const app = createApp({ db, setCode: 'tst', cards: source as any, setCacheMs: 0 });
+    await request(app).post('/api/pools').send({ createdBy: 'A' }).expect(201);
+    down = true;
+    expect((await request(app).get('/api/config').expect(200)).body.set.name).toBe('Test Set');
+    await request(app).post('/api/pools').send({ createdBy: 'B' }).expect(201);
+  });
+
+  it('shows the set even if Scryfall has never been reachable', async () => {
+    const boom = async () => {
+      throw Object.assign(new Error('down'), { status: 503 });
+    };
+    const app = createApp({ db: openDb(':memory:'), setCode: 'trk', cards: { fetchSets: boom, fetchSetCards: boom, fetchBasics: boom, fetchCards: boom } as any });
+    expect((await request(app).get('/api/config').expect(200)).body.set).toMatchObject({ code: 'trk', name: 'Star Trek' });
+    // Opening a pool needs card data, so that still fails, with a clear error rather than hanging.
+    const r = await request(app).post('/api/pools').send({ createdBy: 'A' });
+    expect(r.status).toBeGreaterThanOrEqual(500);
+  });
 });

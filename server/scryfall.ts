@@ -11,12 +11,18 @@ async function get(url: string, body?: unknown): Promise<any> {
   const wait = lastRequest + 100 - Date.now();
   if (wait > 0) await new Promise((r) => setTimeout(r, wait));
   lastRequest = Date.now();
+  // Give up after 15s so a slow or down Scryfall shows an error instead of hanging the page.
+  const signal = AbortSignal.timeout(15_000);
   const res = await fetch(
     url,
     body === undefined
-      ? { headers: HEADERS }
-      : { method: 'POST', headers: { ...HEADERS, 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
-  );
+      ? { headers: HEADERS, signal }
+      : { method: 'POST', headers: { ...HEADERS, 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal },
+  ).catch((e) => {
+    const err = new Error(e?.name === 'TimeoutError' ? 'Scryfall didn’t respond in time' : `Couldn’t reach Scryfall (${e?.message ?? e})`) as Error & { status?: number };
+    err.status = 503;
+    throw err;
+  });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     const err = new Error(data?.details ?? `Scryfall request failed (${res.status})`) as Error & { status?: number };

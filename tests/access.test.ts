@@ -172,4 +172,40 @@ describe('signed-in mode', () => {
     const app = createApp({ db: openDb(':memory:'), cards, setCode: 'tst' });
     expect((await request(app).post('/api/me/sync').send({})).body).toEqual({ authEnabled: false });
   });
+
+  it('site owners (ADMIN_EMAILS) can delete any pool, or all of them', async () => {
+    const app = createApp({ db: openDb(':memory:'), cards, setCode: 'tst', auth: testAuth, adminEmails: ['Owner@X.com'] });
+    const as = (email: string) => ({
+      post: (u: string, b?: object) => request(app).post(u).set('x-test-email', email).send(b),
+      put: (u: string, b?: object) => request(app).put(u).set('x-test-email', email).send(b),
+      del: (u: string) => request(app).delete(u).set('x-test-email', email),
+    });
+    const owner = as('owner@x.com');
+    const bea = as('bea@x.com');
+    await owner.put('/api/me', { displayName: 'Owner' });
+    await bea.put('/api/me', { displayName: 'Bea' });
+    expect((await owner.post('/api/me/sync', {})).body.isAdmin).toBe(true);
+    expect((await bea.post('/api/me/sync', {})).body.isAdmin).toBe(false);
+
+    const make = async () => {
+      const { id } = (await bea.post('/api/pools', {}).expect(201)).body;
+      await bea.post(`/api/pools/${id}/decks`, {}).expect(201);
+      return id;
+    };
+    const a = await make();
+    await make();
+    await make();
+    // The owner can delete a pool they didn't create; others can't delete all.
+    await owner.del(`/api/pools/${a}`).expect(204);
+    await bea.del('/api/pools').expect(403);
+    expect((await owner.del('/api/pools').expect(200)).body).toEqual({ deleted: 2 });
+    expect((await request(app).get('/api/pools').set('x-test-email', 'bea@x.com')).body).toEqual([]);
+    // Accounts and names survive.
+    expect((await bea.post('/api/me/sync', {})).body.displayName).toBe('Bea');
+  });
+
+  it('ADMIN_EMAILS does nothing without sign-in', async () => {
+    const app = createApp({ db: openDb(':memory:'), cards, setCode: 'tst', adminEmails: ['owner@x.com'] });
+    await request(app).delete('/api/pools').set('x-test-email', 'owner@x.com').expect(403);
+  });
 });

@@ -25,6 +25,8 @@ const aud = process.env.CF_ACCESS_AUD;
 if (!!team !== !!aud) throw new Error('Set both CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD (or neither).');
 const auth = team && aud ? cloudflareAccess({ teamDomain: team, audience: aud }) : undefined;
 console.log(auth ? `Sign-in: Cloudflare Access (${team})` : 'Sign-in: off (decks are tied to the browser)');
+const owners = (process.env.ADMIN_EMAILS ?? '').split(',').map((e) => e.trim()).filter(Boolean);
+if (owners.length) console.log(auth ? `Site owners: ${owners.join(', ')}` : 'ADMIN_EMAILS is set but sign-in is off, so it has no effect');
 
 const app = createApp({
   db,
@@ -32,6 +34,8 @@ const app = createApp({
   setCode,
   collation,
   auth,
+  // Site owners: comma-separated emails in ADMIN_EMAILS (e.g. in .env). Needs sign-in to be on.
+  adminEmails: (process.env.ADMIN_EMAILS ?? '').split(','),
   // Serve the built web app (from `npm run build`) when it exists. During `npm run dev` the
   // site is served by Vite on port 5173 instead, so this is harmless there.
   staticDir: path.resolve('dist'),

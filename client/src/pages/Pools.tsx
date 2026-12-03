@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.ts';
-import { POOLS_CHANGED, getIdentity } from '../identity.ts';
+import { POOLS_CHANGED, getIdentity, notifyPoolsChanged } from '../identity.ts';
 import { poolTitle, type PoolListItem } from '../../../shared/types.ts';
 import { ResultsPanel } from './Results.tsx';
+import { useMe } from '../me.tsx';
+import { useConfirm } from '../components/ConfirmDialog.tsx';
 
 interface MyPool {
   pool: PoolListItem;
@@ -44,6 +46,32 @@ function listPools(all: PoolListItem[]): MyPool[] {
 export default function Pools() {
   const { poolId } = useParams();
   const nav = useNavigate();
+  const { me } = useMe();
+  const isAdmin = !!me?.isAdmin;
+  const [dialog, confirmInApp] = useConfirm();
+  const [wiping, setWiping] = useState(false);
+
+  /** Site owner only: delete every pool, after confirming. */
+  async function deleteAll() {
+    const n = pools?.length ?? 0;
+    const ok = await confirmInApp({
+      title: 'Delete all pools?',
+      message: `All ${n} ${n === 1 ? 'pool' : 'pools'} and every deck in them will be deleted for everyone. Players’ accounts and names are kept. This can’t be undone.`,
+      confirmLabel: `Delete ${n} ${n === 1 ? 'pool' : 'pools'}`,
+      danger: true,
+    });
+    if (!ok) return;
+    setWiping(true);
+    try {
+      await api.deleteAllPools();
+      notifyPoolsChanged();
+      nav('/pools', { replace: true });
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setWiping(false);
+    }
+  }
   const [pools, setPools] = useState<MyPool[] | null>(null);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
@@ -84,11 +112,19 @@ export default function Pools() {
 
   return (
     <main className="pools-page">
+      {dialog}
       <aside className="pool-list" aria-label="All pools">
         <div className="pool-list-head">
-          <h2>
-            All pools <span className="muted">{pools?.length ?? ''}</span>
-          </h2>
+          <div className="pool-list-title">
+            <h2>
+              All pools <span className="muted">{pools?.length ?? ''}</span>
+            </h2>
+            {isAdmin && !!pools?.length && (
+              <button type="button" className="btn small danger" onClick={deleteAll} disabled={wiping}>
+                {wiping ? 'Deleting…' : 'Delete all'}
+              </button>
+            )}
+          </div>
           <input type="search" placeholder="Search pools and players" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search pools and players" />
         </div>
         {error && <div className="error">{error}</div>}
@@ -143,7 +179,7 @@ export default function Pools() {
             key={selected}
             poolId={selected}
             title={selectedEntry?.title}
-            isCreator={selectedEntry?.isCreator}
+            isCreator={selectedEntry?.isCreator || isAdmin}
             deckCount={selectedEntry?.pool.players.length}
             onDeleted={() => nav('/pools', { replace: true })}
           />
