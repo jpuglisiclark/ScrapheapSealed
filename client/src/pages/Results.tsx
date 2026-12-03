@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api.ts';
 import { getIdentity } from '../identity.ts';
 import { COLORS, COLOR_NAMES, poolTitle, type Color, type Deck, type Pool, type PoolWithDecks } from '../../../shared/types.ts';
@@ -99,8 +99,14 @@ function DeckInfo({ a, isMe, curveMax }: { a: DeckAnalysis; isMe: boolean; curve
 }
 
 
+/** Old /p/:poolId/results links open the pool on the Past Pools page. */
 export default function Results() {
   const { poolId = '' } = useParams();
+  return <Navigate to={`/pools/${poolId}`} replace />;
+}
+
+/** How everyone built a pool: shown on the right of the Past Pools page. */
+export function ResultsPanel({ poolId }: { poolId: string }) {
   const me = getIdentity(poolId);
   const [data, setData] = useState<{ pool: PoolWithDecks; decks: Deck[] } | null>(null);
   const [error, setError] = useState<{ status: number; message: string } | null>(null);
@@ -139,18 +145,16 @@ export default function Results() {
 
   if (!me || error?.status === 403)
     return (
-      <main className="page">
-        <div className="locked panel">
-          <h1>Results are locked</h1>
-          <p>{error?.message ?? 'Build and submit a deck for this pool to see how everyone else built it.'}</p>
-          <Link className="btn primary" to={me ? `/p/${poolId}/build` : `/p/${poolId}`}>
-            {me ? 'Back to my deck' : 'Join this pool'}
-          </Link>
-        </div>
-      </main>
+      <div className="locked panel">
+        <h2>Results are locked</h2>
+        <p>{me ? 'Submit your deck to see how everyone else built this pool.' : 'Build and submit a deck for this pool to see how everyone else built it.'}</p>
+        <Link className="btn primary" to={me ? `/p/${poolId}/build` : `/p/${poolId}`}>
+          {me ? 'Continue building' : 'Join this pool'}
+        </Link>
+      </div>
     );
-  if (error) return <main className="page"><div className="error">{error.message}</div></main>;
-  if (!data || !cmp) return <main className="page"><p className="muted">Crunching decks…</p></main>;
+  if (error) return <div className="error">{error.message}</div>;
+  if (!data || !cmp) return <p className="muted">Crunching decks…</p>;
 
   const { pool } = data;
   const n = cmp.analyses.length;
@@ -162,11 +166,10 @@ export default function Results() {
   const avgRating = ratings.length ? ratings.reduce((t, r) => t + r, 0) / ratings.length : 0;
 
   return (
-    <main className="page results">
+    <div className="results">
       {dialog}
       <div className="results-head">
         <div>
-          <Link to="/?tab=past" className="back">← Past pools</Link>
           <p className="eyebrow results-pool">{poolTitle(pool)}</p>
           <h1>How everyone built this pool</h1>
           {pending.length > 0 && (
@@ -216,7 +219,6 @@ export default function Results() {
           ))}
         </div>
       </section>
-
-    </main>
+    </div>
   );
 }

@@ -674,7 +674,7 @@ export default function Builder() {
         submitted ? { main: mainFromLayout(layout), basics: basicsFromLayout(layout), layout, notes: meta.notes, rating, submitted } : { submitted },
       );
       if (submitted) {
-        nav(`/p/${poolId}/results`);
+        nav(`/pools/${poolId}`);
         return;
       }
       loaded.current = false;
@@ -758,7 +758,7 @@ export default function Builder() {
 
       <div className="builder-bar">
         <div className="bar-left">
-          <Link to="/?tab=past" className="back">← Pools</Link>
+          <Link to="/pools" className="back">← Pools</Link>
           {isCreator ? (
             <label className="pool-name">
               <span>{possessive(pool.createdBy)}</span>
@@ -801,7 +801,7 @@ export default function Builder() {
           {locked ? (
             <>
               <button className="btn" onClick={() => setSubmitted(false)}>Edit</button>
-              <Link className="btn primary" to={`/p/${poolId}/results`}>Compare decks →</Link>
+              <Link className="btn primary" to={`/pools/${poolId}`}>Compare decks →</Link>
             </>
           ) : (
             <button className="btn primary" onClick={() => setSubmitted(true)} disabled={save === 'saving'}>

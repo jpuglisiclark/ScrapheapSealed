@@ -525,3 +525,35 @@ textarea { resize: vertical; }
 .account-email { color: var(--ink-2); max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .signed-in-as { display: flex; align-items: baseline; gap: 0.35rem; padding: 0.55rem 0; font-size: 0.95rem; }
 .signed-in-as .link { font-size: 0.9rem; }
+
+/* Past Pools: your pools on the left, the selected pool's results on the right */
+.pools-page { display: grid; grid-template-columns: 340px minmax(0, 1fr); align-items: start; min-height: calc(100vh - 56px); }
+.pool-list { position: sticky; top: 0; max-height: 100vh; overflow-y: auto; border-right: 1px solid var(--border); background: var(--surface); align-self: stretch; }
+.pool-list-head { padding: 1rem 1rem 0.75rem; position: sticky; top: 0; background: var(--surface); z-index: 1; border-bottom: 1px solid var(--border); }
+.pool-list-head h2 { font-size: 1rem; margin-bottom: 0.6rem; }
+.pool-list-head input { padding: 0.45rem 0.65rem; }
+.pool-list-note { padding: 1rem; margin: 0; }
+.pool-day-head {
+  display: flex; justify-content: space-between; padding: 0.4rem 1rem;
+  background: var(--surface-2); border-bottom: 1px solid var(--border);
+  font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink-2);
+}
+.pool-day { margin: 0; }
+.pool-day ul { list-style: none; margin: 0; padding: 0; }
+.pool-item { display: flex; align-items: center; gap: 0.75rem; padding: 0.65rem 1rem; border-bottom: 1px solid var(--border); text-decoration: none; color: var(--ink); }
+.pool-item:hover { background: var(--surface-2); }
+.pool-item.on { background: var(--surface-2); box-shadow: inset 3px 0 0 #ffffff; }
+.pool-item-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.pool-item-title { font-weight: 700; font-size: 0.92rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pool-item-sub { font-size: 0.8rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pool-item-side { flex: none; font-size: 0.85rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+.pool-item-side b { color: var(--ink); }
+.pill { display: inline-block; padding: 0.05rem 0.5rem; border-radius: 999px; border: 1px solid var(--border); font-size: 0.72rem; font-weight: 700; color: var(--ink-2); }
+.pool-detail { min-width: 0; padding: 1.5rem 1.5rem 4rem; }
+.pool-detail .locked { margin: 2rem auto; }
+.pool-detail .results-head h1 { font-size: clamp(1.4rem, 2.6vw, 2rem); }
+@media (max-width: 900px) {
+  .pools-page { grid-template-columns: 1fr; }
+  .pool-list { position: static; max-height: 45vh; border-right: 0; border-bottom: 1px solid var(--border); }
+  .pool-detail { padding: 1rem 16px 3rem; }
+}

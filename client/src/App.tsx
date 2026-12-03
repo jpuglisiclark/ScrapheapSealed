@@ -6,6 +6,7 @@ import Home from './pages/Home.tsx';
 import Lobby from './pages/Lobby.tsx';
 import Builder from './pages/Builder.tsx';
 import Results from './pages/Results.tsx';
+import Pools from './pages/Pools.tsx';
 import Resume from './pages/Resume.tsx';
 
 /** Signed-in email and a sign-out link (only when sign-in is on). */
@@ -35,8 +36,8 @@ export default function App() {
 
 function Shell() {
   const { pathname, search } = useLocation();
-  const onHome = pathname === '/';
-  const pastTab = new URLSearchParams(search).get('tab') === 'past';
+  const onNew = pathname === '/' && new URLSearchParams(search).get('tab') !== 'past';
+  const onPast = pathname.startsWith('/pools');
   return (
     <PreviewProvider>
       <header className="site-header">
@@ -44,10 +45,10 @@ function Shell() {
           <span className="brand-logo" aria-hidden /> Scrapheap Sealed
         </Link>
         <nav className="site-nav" aria-label="Main">
-          <Link to="/" className={onHome && !pastTab ? 'on' : ''} aria-current={onHome && !pastTab ? 'page' : undefined}>
+          <Link to="/" className={onNew ? 'on' : ''} aria-current={onNew ? 'page' : undefined}>
             New Pool
           </Link>
-          <Link to="/?tab=past" className={onHome && pastTab ? 'on' : ''} aria-current={onHome && pastTab ? 'page' : undefined}>
+          <Link to="/pools" className={onPast ? 'on' : ''} aria-current={onPast ? 'page' : undefined}>
             Past Pools
           </Link>
         </nav>
@@ -59,6 +60,8 @@ function Shell() {
         <Route path="/p/:poolId" element={<Lobby />} />
         <Route path="/p/:poolId/build" element={<Builder />} />
         <Route path="/p/:poolId/results" element={<Results />} />
+        <Route path="/pools" element={<Pools />} />
+        <Route path="/pools/:poolId" element={<Pools />} />
         <Route path="/p/:poolId/resume" element={<Resume />} />
         <Route path="*" element={<main className="page"><h1>Not found</h1><Link to="/">Go home</Link></main>} />
       </Routes>
