@@ -14,7 +14,7 @@ interface OpenPool {
 
 /**
  * Pools this browser has open and hasn't submitted a deck for yet. Once a deck is
- * submitted the pool drops out of here and lives only in Past Sealed Pools.
+ * submitted the pool drops out of here and lives only in Past Pools.
  */
 function openPools(all: PoolListItem[]): OpenPool[] {
   const opened = getOpened();
@@ -67,7 +67,7 @@ export function OpenPoolTabs() {
               type="button"
               className="open-pool-close"
               aria-label={`Hide ${p.title} from the top bar`}
-              title="Hide from the top bar (it stays in Past Sealed Pools)"
+              title="Hide from the top bar (it stays in Past Pools)"
               onClick={() => closeTab(p.id)}
             >
               ×

@@ -71,7 +71,7 @@ function PastPools() {
   }, []);
   if (error) return <div className="error">{error}</div>;
   if (!pools) return <p className="muted">Loading pools…</p>;
-  if (pools.length === 0) return <p className="muted panel">No pools yet. Open one from the New Sealed Pool tab.</p>;
+  if (pools.length === 0) return <p className="muted panel">No pools yet. Open one from the New Pool tab.</p>;
   return (
     <ul className="past-pools">
       {pools.map((p) => {
@@ -123,7 +123,7 @@ export default function Home() {
   const tab: Tab = params.get('tab') === 'past' ? 'past' : 'new';
   return (
     <main className="page home">
-      <h1 className="visually-hidden">{tab === 'new' ? 'New Sealed Pool' : 'Past Sealed Pools'}</h1>
+      <h1 className="visually-hidden">{tab === 'new' ? 'New Pool' : 'Past Pools'}</h1>
       {tab === 'new' ? <NewPool /> : <PastPools />}
       <footer className="fineprint">
         Card data and images from Scryfall. Booster collation is an approximation. Not affiliated with Wizards of the Coast.

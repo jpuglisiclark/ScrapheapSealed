@@ -19,10 +19,10 @@ export default function App() {
         </Link>
         <nav className="site-nav" aria-label="Main">
           <Link to="/" className={onHome && !pastTab ? 'on' : ''} aria-current={onHome && !pastTab ? 'page' : undefined}>
-            New Sealed Pool
+            New Pool
           </Link>
           <Link to="/?tab=past" className={onHome && pastTab ? 'on' : ''} aria-current={onHome && pastTab ? 'page' : undefined}>
-            Past Sealed Pools
+            Past Pools
           </Link>
         </nav>
         <OpenPoolTabs />
