@@ -502,7 +502,7 @@ textarea { resize: vertical; }
 /* Pool name in the builder's top bar: an editable title for the creator */
 .pool-name { flex-direction: row; align-items: center; gap: 0.35rem; font-weight: 700; font-size: 0.95rem; color: var(--ink); }
 .pool-name input {
-  width: 14rem; padding: 0.3rem 0.55rem; font-weight: 700;
+  max-width: 22rem; padding: 0.3rem 0.55rem; font-weight: 700;
   background: transparent; border: 1px solid var(--border); border-radius: 8px;
 }
 .pool-name input::placeholder { color: var(--muted); font-weight: 600; }

@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import type { DB } from './db.ts';
 import { generatePool } from '../shared/booster.ts';
 import { collationRefs, generateCollationPool, type Collation } from '../shared/collation.ts';
-import { COLORS, MAX_POOL_NAME, emptyBasics, type Basics, type BasicLands, type CardTemplate, type Deck, type DeckSummary, type Pool, type PoolListItem, type SetInfo } from '../shared/types.ts';
+import { COLORS, cleanPoolName, emptyBasics, type Basics, type BasicLands, type CardTemplate, type Deck, type DeckSummary, type Pool, type PoolListItem, type SetInfo } from '../shared/types.ts';
 import { sanitizeLayout } from '../shared/layout.ts';
 
 export interface CardSource {
@@ -198,7 +198,7 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
       const pool = loadPool(req.params.poolId);
       const creator: any = pool.creatorDeckId ? db.prepare('SELECT token FROM decks WHERE id = ?').get(pool.creatorDeckId) : null;
       if (!creator || !tokensMatch(req.header('x-deck-token') ?? '', creator.token)) throw new HttpError(403, 'Only the pool’s creator can rename it');
-      const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, MAX_POOL_NAME) : '';
+      const name = typeof req.body?.name === 'string' ? cleanPoolName(req.body.name) : '';
       if (!name) throw new HttpError(400, 'Pool name is required');
       db.prepare('UPDATE pools SET name = ? WHERE id = ?').run(name, pool.id);
       res.json({ ...loadPool(pool.id), decks: deckSummaries(pool.id) });

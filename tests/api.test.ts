@@ -45,7 +45,8 @@ describe('API', () => {
     await request(app).put(`/api/pools/${poolId}`).set('x-deck-token', bob.token).send({ name: 'Bob was here' }).expect(403);
     await request(app).put(`/api/pools/${poolId}`).send({ name: 'No token' }).expect(403);
     await request(app).put(`/api/pools/${poolId}`).set('x-deck-token', ann.token).send({ name: '   ' }).expect(400);
-    const renamed = await request(app).put(`/api/pools/${poolId}`).set('x-deck-token', ann.token).send({ name: '  Friday Night  ' }).expect(200);
+    await request(app).put(`/api/pools/${poolId}`).set('x-deck-token', ann.token).send({ name: 'Pool' }).expect(400);
+    const renamed = await request(app).put(`/api/pools/${poolId}`).set('x-deck-token', ann.token).send({ name: '  Friday Night Pool ' }).expect(200);
     expect(renamed.body.name).toBe('Friday Night');
 
     // Can't edit someone else's deck

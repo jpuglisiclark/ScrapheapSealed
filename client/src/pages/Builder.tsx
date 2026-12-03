@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.ts';
 import { getIdentity } from '../identity.ts';
-import { COLORS, COLOR_NAMES, MAX_POOL_NAME, UNTITLED_POOL, possessive, poolTitle, type Color, type Layout, type PoolCard, type PoolWithDecks } from '../../../shared/types.ts';
+import { COLORS, COLOR_NAMES, MAX_POOL_NAME, UNTITLED_POOL, cleanPoolName, possessive, poolTitle, type Color, type Layout, type PoolCard, type PoolWithDecks } from '../../../shared/types.ts';
 import { BASIC_NAMES, basicsCount, cardColors, curveBucket, exportDecklist, isCreature, isLand, totalPips } from '../../../shared/cards.ts';
 import { useRating } from '../components/RatingDialog.tsx';
 import {
@@ -690,8 +690,15 @@ export default function Builder() {
   /** Save the pool name typed by the creator (blank keeps it untitled). */
   async function saveName(): Promise<boolean> {
     if (!me || !pool) return false;
-    const name = nameDraft.trim();
-    if (!name || name === pool.name) return !!name;
+    const name = cleanPoolName(nameDraft);
+    if (!name) {
+      setNameDraft(pool.name ?? '');
+      return !!pool.name;
+    }
+    if (name === pool.name) {
+      setNameDraft(name);
+      return true;
+    }
     try {
       const updated = await api.renamePool(pool.id, name, me.token);
       setPool(updated);
@@ -757,6 +764,8 @@ export default function Builder() {
                 value={nameDraft}
                 maxLength={MAX_POOL_NAME}
                 placeholder={UNTITLED_POOL}
+                // Box fits its text so the name reads as one phrase: John's [Friday Night] Pool
+                style={{ width: `calc(${Math.max(nameDraft.length, UNTITLED_POOL.length) + 1}ch + 1.2rem)` }}
                 aria-label="Pool name"
                 title="Name your pool"
                 onChange={(e) => setNameDraft(e.target.value)}
@@ -769,6 +778,7 @@ export default function Builder() {
                   }
                 }}
               />
+              <span>Pool</span>
             </label>
           ) : (
             <span className="pool-title">{poolTitle(pool)}</span>
