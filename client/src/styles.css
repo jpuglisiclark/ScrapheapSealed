@@ -326,7 +326,13 @@ body.dragging-cards .preview { display: none; }
 .stepper { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 .stepper button { width: 2rem; height: 1.9rem; border: 0; background: var(--surface-2); color: var(--ink); cursor: pointer; font-size: 1rem; }
 .stepper button:disabled { opacity: 0.35; cursor: not-allowed; }
-.stepper .n { width: 2rem; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stepper .n {
+  width: 2.4rem; height: 1.9rem; padding: 0; border: 0; border-radius: 0;
+  background: transparent; color: var(--ink);
+  text-align: center; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.stepper .n:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.stepper .n:disabled { opacity: 1; }
 textarea { resize: vertical; }
 
 /* curve chart */

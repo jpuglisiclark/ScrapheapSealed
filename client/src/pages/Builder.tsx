@@ -234,6 +234,52 @@ interface DragState {
   active: boolean;
 }
 
+/** Most basics of one color the server accepts in a deck. */
+const MAX_BASICS = 60;
+
+/**
+ * The count between a basic land's − and + buttons, which can also be typed into.
+ * The typed number is applied on Enter or when leaving the box; Esc puts it back.
+ */
+function BasicCountInput({ value, disabled, label, onCommit }: { value: number; disabled: boolean; label: string; onCommit: (n: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null); // null = not editing, show the real count
+  const cancelled = useRef(false);
+  const commit = () => {
+    if (cancelled.current) {
+      cancelled.current = false;
+      setDraft(null);
+      return;
+    }
+    if (draft === null) return;
+    const n = draft === '' ? 0 : Number(draft);
+    setDraft(null);
+    if (Number.isFinite(n) && n !== value) onCommit(n);
+  };
+  return (
+    <input
+      className="n"
+      type="text"
+      inputMode="numeric"
+      aria-label={label}
+      disabled={disabled}
+      value={draft ?? String(value)}
+      onFocus={(e) => {
+        setDraft(String(value));
+        e.currentTarget.select();
+      }}
+      onChange={(e) => setDraft(e.target.value.replace(/\D/g, '').slice(0, 2))}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') e.currentTarget.blur();
+        if (e.key === 'Escape') {
+          cancelled.current = true; // leaving the box below must not apply the typed number
+          e.currentTarget.blur();
+        }
+      }}
+    />
+  );
+}
+
 /** A "Sort by…" menu that re-sorts every time an option is picked (even the same one again). */
 /** Shows the current sort; picking any option (even the current one) re-sorts. */
 function SortSelect({ label, current, options, onSort }: { label: string; current: SortMode; options: [SortMode, string][]; onSort: (m: SortMode) => void }) {
@@ -616,6 +662,23 @@ export default function Builder() {
     const last = [...deckUids].reverse().find((u) => basicColor(u) === col);
     if (last) setLayout(removeCard(layout, last));
   };
+  /** Set how many basics of a color are in the deck (typed into the box between − and +). */
+  const setBasicCount = (col: Color, target: number) => {
+    const want = Math.max(0, Math.min(MAX_BASICS, Math.floor(target)));
+    let next = layout;
+    let have = basics[col];
+    while (have < want) {
+      next = placeCard(next, 'deck', basicCard(pool, nextBasicId(next, col)), deckMode, getCard);
+      have++;
+    }
+    while (have > want) {
+      const last = [...next.deck.flat()].reverse().find((u) => basicColor(u) === col);
+      if (!last) break;
+      next = removeCard(next, last);
+      have--;
+    }
+    if (next !== layout) setLayout(next);
+  };
   const clearDeck = async () => {
     const ok = await confirmInApp({
       title: 'Clear your deck?',
@@ -956,7 +1019,12 @@ export default function Builder() {
                     <button type="button" disabled={locked || basics[c] === 0} onClick={() => removeBasic(c)} aria-label={`Remove a ${BASIC_NAMES[c]}`}>
                       −
                     </button>
-                    <span className="n">{basics[c]}</span>
+                    <BasicCountInput
+                      value={basics[c]}
+                      disabled={locked}
+                      label={`Number of ${BASIC_NAMES[c]}`}
+                      onCommit={(n) => setBasicCount(c, n)}
+                    />
                     <button type="button" disabled={locked} onClick={() => addBasic(c)} aria-label={`Add a ${BASIC_NAMES[c]}`}>
                       +
                     </button>
