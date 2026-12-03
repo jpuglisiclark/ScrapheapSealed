@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.ts';
-import { getIdentity } from '../identity.ts';
+import { getIdentity, markOpened, notifyPoolsChanged } from '../identity.ts';
 import { COLORS, COLOR_NAMES, MAX_POOL_NAME, UNTITLED_POOL, cleanPoolName, possessive, poolTitle, type Color, type Layout, type PoolCard, type PoolWithDecks } from '../../../shared/types.ts';
 import { BASIC_NAMES, basicsCount, cardColors, curveBucket, exportDecklist, isCreature, isLand, totalPips } from '../../../shared/cards.ts';
 import { useRating } from '../components/RatingDialog.tsx';
@@ -317,6 +317,7 @@ export default function Builder() {
       .then(([p, d]) => {
         setPool(p);
         setNameDraft(p.name ?? '');
+        markOpened(poolId);
         setMeta({ playerName: d.playerName, notes: d.notes, submittedAt: d.submittedAt, rating: d.rating });
         setLayout(reconcileLayout(p, d.main, d.basics, d.layout));
         // First time this player opens their pool: a deck nobody has arranged or added to yet.
@@ -678,6 +679,7 @@ export default function Builder() {
       }
       loaded.current = false;
       setMeta({ playerName: d.playerName, notes: d.notes, submittedAt: d.submittedAt, rating: d.rating });
+      notifyPoolsChanged(); // a reopened deck goes back into the top bar
       setLayout({ ...layout });
       setSelected(new Set());
       setSave('saved');
@@ -702,6 +704,7 @@ export default function Builder() {
     try {
       const updated = await api.renamePool(pool.id, name, me.token);
       setPool(updated);
+      notifyPoolsChanged();
       setNameDraft(updated.name ?? '');
       return true;
     } catch (e: any) {

@@ -20,22 +20,34 @@ function write(key: string, value: unknown) {
 export const getIdentity = (poolId: string): Identity | null => read<Record<string, Identity>>('st:identities', {})[poolId] ?? null;
 export function setIdentity(poolId: string, id: Identity) {
   write('st:identities', { ...read<Record<string, Identity>>('st:identities', {}), [poolId]: id });
+  markOpened(poolId);
+}
+
+/** Fired whenever the set of open pools (or their names/status) may have changed, so the top bar refreshes. */
+export const POOLS_CHANGED = 'st:pools-changed';
+export const notifyPoolsChanged = () => window.dispatchEvent(new Event(POOLS_CHANGED));
+
+/** Pools this browser has opened (created, followed a link to, or joined), with when each was first opened. */
+export const getOpened = () => read<Record<string, number>>('st:opened', {});
+export const getClosedTabs = () => read<string[]>('st:closedTabs', []);
+
+/** Remember that this pool was opened; opening it again also brings back a tab that was closed. */
+export function markOpened(poolId: string) {
+  const opened = getOpened();
+  if (!opened[poolId]) write('st:opened', { ...opened, [poolId]: Date.now() });
+  const closed = getClosedTabs();
+  if (closed.includes(poolId)) write('st:closedTabs', closed.filter((id) => id !== poolId));
+  notifyPoolsChanged();
+}
+
+/** Hide a pool's tab from the top bar (the pool itself is untouched). */
+export function closeTab(poolId: string) {
+  write('st:closedTabs', [...new Set([...getClosedTabs(), poolId])]);
+  notifyPoolsChanged();
 }
 
 export const getLastName = () => read<string>('st:name', '');
 export const setLastName = (n: string) => write('st:name', n);
-
-export interface RecentPool {
-  id: string;
-  setName: string;
-  setCode: string;
-  visitedAt: string;
-}
-export const getRecent = () => read<RecentPool[]>('st:recent', []);
-export function rememberPool(p: Omit<RecentPool, 'visitedAt'>) {
-  const list = getRecent().filter((r) => r.id !== p.id);
-  write('st:recent', [{ ...p, visitedAt: new Date().toISOString() }, ...list].slice(0, 12));
-}
 
 /** A link that restores a player's identity on another device. */
 export const resumeUrl = (poolId: string, id: Identity) =>

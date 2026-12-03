@@ -1,5 +1,6 @@
 import { Link, Route, Routes, useLocation } from 'react-router-dom';
 import { PreviewProvider } from './components/Preview.tsx';
+import { OpenPoolTabs } from './components/OpenPools.tsx';
 import Home from './pages/Home.tsx';
 import Lobby from './pages/Lobby.tsx';
 import Builder from './pages/Builder.tsx';
@@ -24,6 +25,7 @@ export default function App() {
             Past Sealed Pools
           </Link>
         </nav>
+        <OpenPoolTabs />
       </header>
       <Routes>
         <Route path="/" element={<Home />} />

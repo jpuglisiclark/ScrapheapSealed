@@ -509,3 +509,13 @@ textarea { resize: vertical; }
 .pool-name input:hover { border-color: var(--muted); }
 .pool-title { font-weight: 700; }
 .results-pool { margin: 0.75rem 0 0.1rem; font-size: 0.85rem; color: var(--ink-2); text-transform: none; letter-spacing: 0; font-weight: 700; }
+
+/* Pools you're currently building, as tabs in the top bar */
+.open-pools { display: flex; gap: 0.4rem; flex-wrap: wrap; padding-left: 1rem; border-left: 1px solid var(--border); }
+.open-pool { display: inline-flex; align-items: center; border: 1px solid var(--border); border-radius: 999px; background: var(--surface-2); }
+.open-pool a { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0.3rem 0.2rem 0.3rem 0.8rem; font-size: 0.85rem; font-weight: 600; color: var(--ink-2); text-decoration: none; }
+.open-pool a:hover { color: var(--ink); }
+.open-pool-close { border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 1rem; line-height: 1; padding: 0.3rem 0.6rem 0.35rem 0.35rem; border-radius: 999px; }
+.open-pool-close:hover { color: var(--ink); }
+.open-pool.on { background: #ffffff; border-color: #ffffff; }
+.open-pool.on a, .open-pool.on .open-pool-close { color: #000000; }

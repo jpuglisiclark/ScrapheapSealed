@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.ts';
-import { getIdentity, getLastName, setIdentity, setLastName } from '../identity.ts';
+import { getIdentity, getLastName, markOpened, setIdentity, setLastName } from '../identity.ts';
 import { poolTitle, type PoolWithDecks } from '../../../shared/types.ts';
 
 export function CopyButton({
@@ -48,7 +48,14 @@ export default function Join() {
   const [joining, setJoining] = useState(false);
 
   useEffect(() => {
-    if (!me) api.pool(poolId).then(setPool).catch((e) => setError(e.message));
+    if (!me)
+      api
+        .pool(poolId)
+        .then((p) => {
+          setPool(p);
+          markOpened(poolId); // following a pool link puts it in the top bar
+        })
+        .catch((e) => setError(e.message));
   }, [poolId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (me) return <Navigate to={`/p/${poolId}/build`} replace />;
