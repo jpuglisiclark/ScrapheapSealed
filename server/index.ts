@@ -3,7 +3,13 @@ import { createApp } from './app.ts';
 import { openDb } from './db.ts';
 import fs from 'node:fs';
 import { parseCollation } from '../shared/collation.ts';
+import { cloudflareAccess } from './access.ts';
 import * as scryfall from './scryfall.ts';
+
+// Settings can live in a .env file next to package.json (handy on Windows), e.g.
+//   CF_ACCESS_TEAM_DOMAIN=yourteam.cloudflareaccess.com
+//   CF_ACCESS_AUD=<Application Audience (AUD) Tag>
+if (fs.existsSync('.env')) process.loadEnvFile('.env');
 
 const port = Number(process.env.PORT ?? 3001);
 const db = openDb(process.env.DB_PATH ?? path.resolve('data/sealed.db'));
@@ -13,11 +19,19 @@ const collationFile = path.resolve('server/collations', `${setCode}.txt`);
 const collation = fs.existsSync(collationFile) ? parseCollation(fs.readFileSync(collationFile, 'utf8')) : undefined;
 if (collation) console.log(`Using booster collation: ${collation.name}`);
 
+// Sign-in through Cloudflare Access, when configured (see README).
+const team = process.env.CF_ACCESS_TEAM_DOMAIN;
+const aud = process.env.CF_ACCESS_AUD;
+if (!!team !== !!aud) throw new Error('Set both CF_ACCESS_TEAM_DOMAIN and CF_ACCESS_AUD (or neither).');
+const auth = team && aud ? cloudflareAccess({ teamDomain: team, audience: aud }) : undefined;
+console.log(auth ? `Sign-in: Cloudflare Access (${team})` : 'Sign-in: off (decks are tied to the browser)');
+
 const app = createApp({
   db,
   cards: scryfall,
   setCode,
   collation,
+  auth,
   // Serve the built web app (from `npm run build`) when it exists. During `npm run dev` the
   // site is served by Vite on port 5173 instead, so this is harmless there.
   staticDir: path.resolve('dist'),

@@ -49,6 +49,16 @@ export function openDb(file: string): DB {
   addColumn(db, 'decks', 'rating', 'INTEGER');
   addColumn(db, 'pools', 'name', 'TEXT');
   addColumn(db, 'pools', 'creator_deck_id', 'TEXT');
+  // Signed-in players (Cloudflare Access): decks belong to an email.
+  addColumn(db, 'decks', 'user_email', 'TEXT');
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS decks_by_user ON decks(user_email);
+    CREATE TABLE IF NOT EXISTS users (
+      email TEXT PRIMARY KEY,
+      display_name TEXT,
+      created_at TEXT NOT NULL
+    );
+  `);
   // Pools made before creators were recorded: the first deck in a pool belongs to whoever opened it.
   db.exec(`UPDATE pools SET creator_deck_id =
     (SELECT id FROM decks WHERE decks.pool_id = pools.id ORDER BY created_at LIMIT 1)

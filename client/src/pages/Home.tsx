@@ -3,13 +3,16 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api.ts';
 import { getIdentity, getLastName, setIdentity, setLastName } from '../identity.ts';
 import { poolTitle, type PoolListItem, type SetInfo } from '../../../shared/types.ts';
+import { NameField } from '../components/NameField.tsx';
+import { useMe } from '../me.tsx';
 
 type Tab = 'new' | 'past';
 
 function NewPool() {
   const nav = useNavigate();
   const [set, setSet] = useState<SetInfo | null>(null);
-  const [name, setName] = useState(getLastName());
+  const { me, rememberName } = useMe();
+  const [name, setName] = useState(me?.displayName || getLastName());
   const [packCount, setPackCount] = useState(6);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -25,6 +28,7 @@ function NewPool() {
     try {
       const n = name.trim();
       setLastName(n);
+      rememberName(n);
       const { id } = await api.createPool({ packCount, createdBy: n });
       setIdentity(id, await api.join(id, n));
       nav(`/p/${id}/build`);
@@ -46,10 +50,7 @@ function NewPool() {
         )}
       </p>
       <div className="row">
-        <label className="grow">
-          Your name
-          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} required placeholder="e.g. Jess" />
-        </label>
+        <NameField value={name} onChange={setName} className="grow" />
         <label className="packs">
           Packs
           <input type="number" min={1} max={12} value={packCount} onChange={(e) => setPackCount(Number(e.target.value))} />

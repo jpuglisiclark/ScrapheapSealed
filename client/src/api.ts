@@ -26,7 +26,17 @@ export interface DeckUpdate {
   submitted?: boolean;
 }
 
+export interface Me {
+  authEnabled: boolean;
+  email?: string;
+  displayName?: string | null;
+  decks?: { poolId: string; deckId: string; token: string; playerName: string }[];
+}
+
 export const api = {
+  /** Who's signed in (if sign-in is on), attaching decks this browser holds; returns all their decks. */
+  syncMe: (identities: { deckId: string; token: string }[]) => call<Me>('POST', '/me/sync', { identities }),
+  setDisplayName: (displayName: string) => call<Me>('PUT', '/me', { displayName }),
   config: () => call<{ set: SetInfo; boosterType: 'play' }>('GET', '/config'),
   pools: () => call<PoolListItem[]>('GET', '/pools'),
   createPool: (b: { packCount: number; createdBy: string }) => call<{ id: string }>('POST', '/pools', b),

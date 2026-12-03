@@ -3,6 +3,8 @@ import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.ts';
 import { getIdentity, getLastName, markOpened, setIdentity, setLastName } from '../identity.ts';
 import { poolTitle, type PoolWithDecks } from '../../../shared/types.ts';
+import { NameField } from '../components/NameField.tsx';
+import { useMe } from '../me.tsx';
 
 export function CopyButton({
   text,
@@ -44,7 +46,8 @@ export default function Join() {
   const me = getIdentity(poolId);
   const [pool, setPool] = useState<PoolWithDecks | null>(null);
   const [error, setError] = useState('');
-  const [name, setName] = useState(getLastName());
+  const { me: signedIn, rememberName } = useMe();
+  const [name, setName] = useState(signedIn?.displayName || getLastName());
   const [joining, setJoining] = useState(false);
 
   useEffect(() => {
@@ -68,6 +71,7 @@ export default function Join() {
     try {
       const n = name.trim();
       setLastName(n);
+      rememberName(n);
       setIdentity(poolId, await api.join(poolId, n));
       nav(`/p/${poolId}/build`);
     } catch (err: any) {
@@ -84,10 +88,7 @@ export default function Join() {
           {pool.packCount} play boosters · {pool.cards.length} cards
           {pool.decks.length > 0 && ` · ${pool.decks.map((d) => d.playerName).join(', ')} building`}
         </p>
-        <label>
-          Your name
-          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} required autoFocus />
-        </label>
+        <NameField value={name} onChange={setName} autoFocus />
         <button className="btn primary big" disabled={joining || !name.trim()}>
           Start building
         </button>

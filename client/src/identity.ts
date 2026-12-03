@@ -23,6 +23,24 @@ export function setIdentity(poolId: string, id: Identity) {
   markOpened(poolId);
 }
 
+export const getAllIdentities = () => read<Record<string, Identity>>('st:identities', {});
+
+/** Add decks known to the server (e.g. from another device) without marking their pools as opened here. */
+export function mergeIdentities(list: { poolId: string; deckId: string; token: string; playerName: string }[]) {
+  const all = getAllIdentities();
+  let changed = false;
+  for (const d of list) {
+    const cur = all[d.poolId];
+    if (cur?.deckId === d.deckId && cur.token === d.token) continue;
+    all[d.poolId] = { deckId: d.deckId, token: d.token, playerName: d.playerName };
+    changed = true;
+  }
+  if (changed) {
+    write('st:identities', all);
+    notifyPoolsChanged();
+  }
+}
+
 /** Fired whenever the set of open pools (or their names/status) may have changed, so the top bar refreshes. */
 export const POOLS_CHANGED = 'st:pools-changed';
 export const notifyPoolsChanged = () => window.dispatchEvent(new Event(POOLS_CHANGED));

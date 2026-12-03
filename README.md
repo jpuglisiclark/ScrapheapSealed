@@ -44,6 +44,8 @@ Settings (all have defaults in the Dockerfile):
 | `PORT` | `8080` | Port to listen on (most hosts set this for you) |
 | `DB_PATH` | `/data/sealed.db` | Where the database lives; keep it on the volume |
 | `SET_CODE` | `trk` | Set to open pools from |
+| `CF_ACCESS_TEAM_DOMAIN` | (none) | Turns on sign-in through Cloudflare Access, together with `CF_ACCESS_AUD` |
+| `CF_ACCESS_AUD` | (none) | The Access application's AUD tag |
 
 The server needs outbound HTTPS to `api.scryfall.com`, and players' browsers load card images from `cards.scryfall.io`.
 
@@ -62,7 +64,25 @@ That serves the whole site at http://localhost:3001. In a second terminal, insta
 - **Quick tunnel (no account):** run `cloudflared tunnel --url http://localhost:3001` and share the `https://….trycloudflare.com` address it prints. The address changes every time you restart it, which breaks old pool links and makes players lose track of their decks, so this is best for trying things out.
 - **Named tunnel (permanent address, needs a domain on Cloudflare):** in the Cloudflare dashboard go to Zero Trust → Networks → Tunnels → Create a tunnel (Cloudflared). Run the `cloudflared service install …` command it shows; that installs it as a Windows service that starts with your computer. Then add a public hostname (e.g. `sealed.yourdomain.com`) pointing to `http://localhost:3001`.
 
- (connects to this GitHub repo, redeploys on every push)
+### Sign-in with email codes (Cloudflare Access)
+
+With a named tunnel you can put the site behind Cloudflare Access. Each person then signs in with their email and a one-time code that Cloudflare emails them. The app ties decks to that email, so they follow the person to any device and a name only has to be typed once.
+
+1. In Cloudflare **Zero Trust → Settings → Authentication**, add **One-time PIN** as a login method.
+2. In **Zero Trust → Access → Applications**, add a **Self-hosted** application for the site's address (e.g. `sealed.yourdomain.com`) with a policy allowing your players (a list of emails, or everyone).
+3. From the application's **Overview**, copy the **Application Audience (AUD) Tag**. Your team domain looks like `yourteam.cloudflareaccess.com` (shown in Zero Trust under **Settings → Custom Pages**).
+4. Create a file named `.env` in the project folder (it's ignored by git) with:
+
+   ```
+   CF_ACCESS_TEAM_DOMAIN=yourteam.cloudflareaccess.com
+   CF_ACCESS_AUD=paste-the-aud-tag-here
+   ```
+
+5. Restart `npm start`. It prints `Sign-in: Cloudflare Access (...)` when this is on.
+
+The server checks the signature Cloudflare puts on every request, so nobody can skip the sign-in by connecting to your computer directly. Decks made before sign-in was turned on are attached to whoever signs in from the browser that made them.
+
+### Railway (connects to this GitHub repo, redeploys on every push)
 
 1. In Railway, create a **New Project → Deploy from GitHub repo** and pick this repo. Railway builds the `Dockerfile` automatically.
 2. Open the service, then **Volumes → New Volume**, mounted at `/data`.

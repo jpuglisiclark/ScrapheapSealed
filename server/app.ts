@@ -7,6 +7,7 @@ import { generatePool } from '../shared/booster.ts';
 import { collationRefs, generateCollationPool, type Collation } from '../shared/collation.ts';
 import { COLORS, cleanPoolName, emptyBasics, type Basics, type BasicLands, type CardTemplate, type Deck, type DeckSummary, type Pool, type PoolListItem, type SetInfo } from '../shared/types.ts';
 import { sanitizeLayout } from '../shared/layout.ts';
+import type { Authenticator } from './access.ts';
 
 export interface CardSource {
   fetchSets(): Promise<SetInfo[]>;
@@ -25,7 +26,16 @@ export interface AppOptions {
   setCode?: string;
   /** Exact booster collation for that set; without one, packs use the generic approximation. */
   collation?: Collation;
+  /**
+   * Sign-in (e.g. Cloudflare Access). When set, every API request must come from a
+   * signed-in user and decks belong to that user's email. Without it, decks are
+   * identified only by the secret token each browser keeps.
+   */
+  auth?: Authenticator;
 }
+
+/** The signed-in user's email, set by the auth middleware. */
+const userOf = (req: Request): string | null => (req as any).userEmail ?? null;
 
 const id = (bytes = 6) => crypto.randomBytes(bytes).toString('base64url');
 const now = () => new Date().toISOString();
@@ -48,7 +58,7 @@ function tokensMatch(a: string, b: string) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1000, setCode = 'trk', collation }: AppOptions) {
+export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1000, setCode = 'trk', collation, auth }: AppOptions) {
   // Cache key changes whenever the collation's card list changes.
   const collationRefList = collation ? collationRefs(collation) : [];
   const collationKey = collation
@@ -56,6 +66,41 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
     : '';
   const app = express();
   app.use(express.json({ limit: '200kb' }));
+
+  if (auth) {
+    // Every API call needs a verified sign-in; Cloudflare Access adds it to each request.
+    app.use('/api', (req, res, next) => {
+      auth(req)
+        .then((email) => {
+          if (!email) return res.status(401).json({ error: 'Please sign in' });
+          (req as any).userEmail = email;
+          db.prepare('INSERT OR IGNORE INTO users (email, display_name, created_at) VALUES (?, NULL, ?)').run(email, now());
+          next();
+        })
+        .catch(next);
+    });
+  }
+  const displayNameOf = (email: string): string | null =>
+    ((db.prepare('SELECT display_name FROM users WHERE email = ?').get(email) as any)?.display_name as string | null) ?? null;
+  const rememberName = (email: string | null, name: string) => {
+    if (email) db.prepare('UPDATE users SET display_name = ? WHERE email = ?').run(name, email);
+  };
+
+  /**
+   * Whether this request may act as the owner of a deck row. Signed in: the deck must
+   * belong to the user's email, or be an unclaimed deck whose token they hold (it's then
+   * claimed). Not signed in: the token must match.
+   */
+  function owns(req: Request, row: any): boolean {
+    const email = userOf(req);
+    const tokenOk = tokensMatch(req.header('x-deck-token') ?? '', row.token);
+    if (!email) return tokenOk;
+    if (row.user_email) return row.user_email === email;
+    if (!tokenOk) return false;
+    db.prepare('UPDATE decks SET user_email = ? WHERE id = ? AND user_email IS NULL').run(email, row.id);
+    row.user_email = email;
+    return true;
+  }
 
   // ---- data access -------------------------------------------------------
   const rowToDeck = (r: any): Deck => ({
@@ -103,8 +148,7 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
   function authDeck(req: Request): { row: any; deck: Deck } {
     const row: any = db.prepare('SELECT * FROM decks WHERE id = ?').get(req.params.deckId);
     if (!row) throw new HttpError(404, 'Deck not found');
-    const token = req.header('x-deck-token') ?? '';
-    if (!tokensMatch(token, row.token)) throw new HttpError(403, 'Not your deck');
+    if (!owns(req, row)) throw new HttpError(403, 'Not your deck');
     return { row, deck: rowToDeck(row) };
   }
 
@@ -132,6 +176,49 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
     Promise.resolve(fn(req, res)).catch(next);
 
   // ---- routes ------------------------------------------------------------
+  /**
+   * Who's signed in, and all their decks (so they follow the user to any device).
+   * `identities` are decks this browser already holds: unclaimed ones are attached to the user.
+   */
+  app.post(
+    '/api/me/sync',
+    wrap((req, res) => {
+      const email = userOf(req);
+      if (!email) return res.json({ authEnabled: false });
+      const held: unknown = req.body?.identities;
+      if (Array.isArray(held)) {
+        for (const h of held.slice(0, 500)) {
+          if (!h || typeof h.deckId !== 'string' || typeof h.token !== 'string') continue;
+          const row: any = db.prepare('SELECT * FROM decks WHERE id = ?').get(h.deckId);
+          if (row && !row.user_email && tokensMatch(h.token, row.token)) db.prepare('UPDATE decks SET user_email = ? WHERE id = ?').run(email, row.id);
+        }
+      }
+      const decks = (db.prepare('SELECT id, pool_id, token, player_name FROM decks WHERE user_email = ? ORDER BY created_at').all(email) as any[]).map((d) => ({
+        poolId: d.pool_id,
+        deckId: d.id,
+        token: d.token,
+        playerName: d.player_name,
+      }));
+      let displayName = displayNameOf(email);
+      if (!displayName && decks.length) {
+        displayName = decks[decks.length - 1].playerName;
+        rememberName(email, displayName!);
+      }
+      res.json({ authEnabled: true, email, displayName, decks });
+    }),
+  );
+
+  app.put(
+    '/api/me',
+    wrap((req, res) => {
+      const email = userOf(req);
+      if (!email) throw new HttpError(400, 'Sign-in is not enabled');
+      const name = cleanName(req.body?.displayName);
+      rememberName(email, name);
+      res.json({ authEnabled: true, email, displayName: name });
+    }),
+  );
+
   app.get('/api/config', wrap(async (_req, res) => res.json({ set: await currentSet(), boosterType: 'play' })));
 
   app.get(
@@ -156,7 +243,9 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
     '/api/pools',
     wrap(async (req, res) => {
       const { packCount = 6, createdBy } = req.body ?? {};
-      const name = cleanName(createdBy, 'Your name');
+      const email = userOf(req);
+      const name = cleanName(createdBy ?? (email ? displayNameOf(email) : undefined), 'Your name');
+      rememberName(email, name);
       const packs = Number(packCount);
       if (!Number.isInteger(packs) || packs < 1 || packs > 12) throw new HttpError(400, 'Pack count must be 1–12');
       const set = await currentSet();
@@ -178,13 +267,20 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
     '/api/pools/:poolId/decks',
     wrap((req, res) => {
       const pool = loadPool(req.params.poolId);
-      const playerName = cleanName(req.body?.playerName);
+      const email = userOf(req);
+      if (email) {
+        // Already in this pool (e.g. joined on another device): hand back that deck.
+        const mine: any = db.prepare('SELECT id, token, player_name FROM decks WHERE pool_id = ? AND user_email = ?').get(pool.id, email);
+        if (mine) return res.json({ deckId: mine.id, token: mine.token, playerName: mine.player_name });
+      }
+      const playerName = cleanName(req.body?.playerName ?? (email ? displayNameOf(email) : undefined));
+      rememberName(email, playerName);
       const deckId = id();
       const token = id(24);
       const t = now();
       db.prepare(
-        'INSERT INTO decks (id, pool_id, player_name, token, main, basics, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      ).run(deckId, pool.id, playerName, token, '[]', JSON.stringify(emptyBasics()), '', t, t);
+        'INSERT INTO decks (id, pool_id, player_name, token, user_email, main, basics, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      ).run(deckId, pool.id, playerName, token, email, '[]', JSON.stringify(emptyBasics()), '', t, t);
       // Whoever opens a pool joins it straight away, so the first deck is the creator's.
       if (!pool.creatorDeckId) db.prepare('UPDATE pools SET creator_deck_id = ? WHERE id = ?').run(deckId, pool.id);
       res.status(201).json({ deckId, token, playerName });
@@ -196,8 +292,8 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
     '/api/pools/:poolId',
     wrap((req, res) => {
       const pool = loadPool(req.params.poolId);
-      const creator: any = pool.creatorDeckId ? db.prepare('SELECT token FROM decks WHERE id = ?').get(pool.creatorDeckId) : null;
-      if (!creator || !tokensMatch(req.header('x-deck-token') ?? '', creator.token)) throw new HttpError(403, 'Only the pool’s creator can rename it');
+      const creator: any = pool.creatorDeckId ? db.prepare('SELECT * FROM decks WHERE id = ?').get(pool.creatorDeckId) : null;
+      if (!creator || !owns(req, creator)) throw new HttpError(403, 'Only the pool’s creator can rename it');
       const name = typeof req.body?.name === 'string' ? cleanPoolName(req.body.name) : '';
       if (!name) throw new HttpError(400, 'Pool name is required');
       db.prepare('UPDATE pools SET name = ? WHERE id = ?').run(name, pool.id);
@@ -242,6 +338,7 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
         rating = r;
       }
       const playerName = body.playerName !== undefined ? cleanName(body.playerName) : deck.playerName;
+      if (body.playerName !== undefined) rememberName(userOf(req), playerName);
       let submittedAt = deck.submittedAt;
       if (submit === true) {
         const size = main.length + COLORS.reduce((n, c) => n + basics[c], 0);
@@ -271,8 +368,8 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
     wrap((req, res) => {
       const pool = loadPool(req.params.poolId);
       const rows = db.prepare('SELECT * FROM decks WHERE pool_id = ?').all(pool.id) as any[];
-      const token = req.header('x-deck-token') ?? '';
-      const me = rows.find((r) => tokensMatch(token, r.token));
+      const email = userOf(req);
+      const me = (email && rows.find((r) => r.user_email === email)) || rows.find((r) => owns(req, r));
       if (!me) throw new HttpError(403, 'Build and submit a deck for this pool to see results.');
       if (!me.submitted_at) throw new HttpError(403, 'Submit your deck to unlock everyone else’s.');
       res.json({
