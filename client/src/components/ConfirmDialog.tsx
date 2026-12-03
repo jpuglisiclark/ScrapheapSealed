@@ -6,6 +6,8 @@ interface Ask {
   confirmLabel: string;
   /** Notice with a single button instead of a yes/no question. */
   alertOnly?: boolean;
+  /** The confirm button does something destructive (shown in red). */
+  danger?: boolean;
   resolve: (ok: boolean) => void;
 }
 
@@ -16,7 +18,7 @@ interface Ask {
 export function useConfirm() {
   const [ask, setAsk] = useState<Ask | null>(null);
   const confirmInApp = useCallback(
-    (o: { title: string; message: string; confirmLabel?: string; alertOnly?: boolean }) =>
+    (o: { title: string; message: string; confirmLabel?: string; alertOnly?: boolean; danger?: boolean }) =>
       new Promise<boolean>((resolve) => setAsk({ confirmLabel: 'OK', ...o, resolve })),
     [],
   );
@@ -28,7 +30,7 @@ export function useConfirm() {
   return [dialog, confirmInApp] as const;
 }
 
-function ConfirmDialog({ title, message, confirmLabel, alertOnly, onClose }: Ask & { onClose: (ok: boolean) => void }) {
+function ConfirmDialog({ title, message, confirmLabel, alertOnly, danger, onClose }: Ask & { onClose: (ok: boolean) => void }) {
   const confirmRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     confirmRef.current?.focus();
@@ -52,7 +54,7 @@ function ConfirmDialog({ title, message, confirmLabel, alertOnly, onClose }: Ask
               Cancel
             </button>
           )}
-          <button type="button" className="btn primary" ref={confirmRef} onClick={() => onClose(true)}>
+          <button type="button" className={`btn ${danger ? 'danger-solid' : 'primary'}`} ref={danger ? undefined : confirmRef} onClick={() => onClose(true)}>
             {confirmLabel}
           </button>
         </div>

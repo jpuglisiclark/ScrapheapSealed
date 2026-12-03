@@ -132,6 +132,10 @@ describe('signed-in mode', () => {
     await john.get(`/api/pools/${poolId}/results`).expect(200);
     await bea.get(`/api/pools/${poolId}/results`).expect(403);
 
+    // Signed in, deleting goes by email too: Bea (not the creator) can't, even with John's token.
+    await bea.post('/api/me/sync', {});
+    await request(app).delete(`/api/pools/${poolId}`).set('x-test-email', 'bea@x.com').set('x-deck-token', jd.token).expect(403);
+
     // Bea must choose her own name too before joining.
     await bea.post(`/api/pools/${poolId}/decks`, {}).expect(409);
     await bea.put('/api/me', { displayName: 'Bea' }).expect(200);

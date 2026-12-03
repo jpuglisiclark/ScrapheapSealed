@@ -229,7 +229,7 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
   app.get(
     '/api/pools',
     wrap((_req, res) => {
-      const pools = db.prepare('SELECT id, name, set_code, set_name, created_by, created_at FROM pools ORDER BY created_at DESC LIMIT 200').all() as any[];
+      const pools = db.prepare('SELECT id, name, set_code, set_name, created_by, created_at, creator_deck_id FROM pools ORDER BY created_at DESC LIMIT 200').all() as any[];
       const decks = db.prepare('SELECT id, pool_id, player_name, submitted_at FROM decks ORDER BY created_at').all() as any[];
       const out: PoolListItem[] = pools.map((p) => ({
         id: p.id,
@@ -239,6 +239,7 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
         createdBy: p.created_by,
         createdAt: p.created_at,
         players: decks.filter((d) => d.pool_id === p.id).map((d) => ({ deckId: d.id, playerName: d.player_name, submitted: !!d.submitted_at })),
+        creatorDeckId: p.creator_deck_id ?? null,
       }));
       res.json(out);
     }),
@@ -288,6 +289,26 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
       // Whoever opens a pool joins it straight away, so the first deck is the creator's.
       if (!pool.creatorDeckId) db.prepare('UPDATE pools SET creator_deck_id = ? WHERE id = ?').run(deckId, pool.id);
       res.status(201).json({ deckId, token, playerName });
+    }),
+  );
+
+  /** Delete a pool and every deck in it. Only the creator may do this. */
+  app.delete(
+    '/api/pools/:poolId',
+    wrap((req, res) => {
+      const pool = loadPool(req.params.poolId);
+      const creator: any = pool.creatorDeckId ? db.prepare('SELECT * FROM decks WHERE id = ?').get(pool.creatorDeckId) : null;
+      if (!creator || !owns(req, creator)) throw new HttpError(403, 'Only the pool’s creator can delete it');
+      db.exec('BEGIN');
+      try {
+        db.prepare('DELETE FROM decks WHERE pool_id = ?').run(pool.id);
+        db.prepare('DELETE FROM pools WHERE id = ?').run(pool.id);
+        db.exec('COMMIT');
+      } catch (e) {
+        db.exec('ROLLBACK');
+        throw e;
+      }
+      res.status(204).end();
     }),
   );
 

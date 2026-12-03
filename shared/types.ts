@@ -97,6 +97,8 @@ export interface PoolListItem {
   createdBy: string;
   createdAt: string;
   players: { deckId: string; playerName: string; submitted: boolean }[];
+  /** The creator's deck (only its owner can rename or delete the pool). */
+  creatorDeckId: string | null;
 }
 
 export interface Deck {

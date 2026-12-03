@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api.ts';
-import { getIdentity } from '../identity.ts';
+import { getIdentity, notifyPoolsChanged } from '../identity.ts';
 import { COLORS, COLOR_NAMES, poolTitle, type Color, type Deck, type Pool, type PoolWithDecks } from '../../../shared/types.ts';
 import { basicCard, groupBasics } from '../../../shared/layout.ts';
 import { comparePool, type DeckAnalysis } from '../../../shared/analytics.ts';
@@ -106,7 +106,16 @@ export default function Results() {
 }
 
 /** How everyone built a pool: shown on the right of the Past Pools page. */
-export function ResultsPanel({ poolId }: { poolId: string }) {
+export function ResultsPanel({ poolId, title, isCreator, deckCount, onDeleted }: {
+  poolId: string;
+  /** e.g. "John’s Friday Night Pool", for the delete confirmation */
+  title?: string;
+  /** The viewer created this pool, so they may delete it. */
+  isCreator?: boolean;
+  /** How many decks are in the pool (for the delete confirmation). */
+  deckCount?: number;
+  onDeleted?: () => void;
+}) {
   const me = getIdentity(poolId);
   const [data, setData] = useState<{ pool: PoolWithDecks; decks: Deck[] } | null>(null);
   const [error, setError] = useState<{ status: number; message: string } | null>(null);
@@ -143,14 +152,50 @@ export function ResultsPanel({ poolId }: { poolId: string }) {
 
   const cmp = useMemo(() => (data ? comparePool(data.pool, data.decks) : null), [data]);
 
+  const [deleting, setDeleting] = useState(false);
+  /** Creator only: permanently delete the pool and every deck in it, after confirming. */
+  async function deletePool() {
+    if (!me) return;
+    const decks = deckCount ?? data?.pool.decks.length ?? 0;
+    const ok = await confirmInApp({
+      title: 'Delete this pool?',
+      message: `${title ?? 'This pool'} and ${decks === 1 ? 'its deck' : `all ${decks} decks in it`} will be deleted for everyone. This can’t be undone.`,
+      confirmLabel: 'Delete pool',
+      danger: true,
+    });
+    if (!ok) return;
+    setDeleting(true);
+    try {
+      await api.deletePool(poolId, me.token);
+      notifyPoolsChanged();
+      onDeleted?.();
+    } catch (e: any) {
+      setDeleting(false);
+      setError({ status: 0, message: e.message });
+    }
+  }
+  const deleteButton = isCreator && (
+    <button type="button" className="btn danger" onClick={deletePool} disabled={deleting}>
+      {deleting ? 'Deleting…' : 'Delete pool'}
+    </button>
+  );
+
   if (!me || error?.status === 403)
     return (
       <div className="locked panel">
-        <h2>Results are locked</h2>
-        <p>{me ? 'Submit your deck to see how everyone else built this pool.' : 'Build and submit a deck for this pool to see how everyone else built it.'}</p>
-        <Link className="btn primary" to={me ? `/p/${poolId}/build` : `/p/${poolId}`}>
-          {me ? 'Continue building' : 'Join this pool'}
-        </Link>
+        {dialog}
+        <h2>{title ?? 'Results are locked'}</h2>
+        <p>
+          {me
+            ? 'Submit your deck to see how everyone else built this pool.'
+            : 'You’re not in this pool yet. Join it and submit a deck to see how everyone built it.'}
+        </p>
+        <div className="actions">
+          <Link className="btn primary" to={me ? `/p/${poolId}/build` : `/p/${poolId}`}>
+            {me ? 'Continue building' : 'Join this pool'}
+          </Link>
+          {deleteButton}
+        </div>
       </div>
     );
   if (error) return <div className="error">{error.message}</div>;
@@ -183,6 +228,7 @@ export function ResultsPanel({ poolId }: { poolId: string }) {
           <button type="button" className="btn primary" onClick={editMyDeck} disabled={reopening}>
             {reopening ? 'Opening…' : 'Edit my deck'}
           </button>
+          {deleteButton}
         </div>
       </div>
 

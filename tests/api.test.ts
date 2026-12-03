@@ -98,6 +98,15 @@ describe('API', () => {
     const list = (await request(app).get('/api/pools').expect(200)).body;
     expect(list.map((p: any) => p.createdBy)).toEqual(['Cy', 'Ann']);
     expect(list.map((p: any) => p.name)).toEqual([null, 'Friday Night']);
+    expect(list[1].creatorDeckId).toBe(ann.deckId);
+
+    // Only the creator can delete a pool; it takes everyone's decks with it.
+    await request(app).delete(`/api/pools/${poolId}`).set('x-deck-token', bob.token).expect(403);
+    await request(app).delete(`/api/pools/${poolId}`).expect(403);
+    await request(app).delete(`/api/pools/${poolId}`).set('x-deck-token', ann.token).expect(204);
+    await request(app).get(`/api/pools/${poolId}`).expect(404);
+    await request(app).get(`/api/decks/${bob.deckId}`).set('x-deck-token', bob.token).expect(404);
+    expect((await request(app).get('/api/pools')).body.map((p: any) => p.createdBy)).toEqual(['Cy']);
     expect(list[1].players.map((p: any) => [p.playerName, p.submitted])).toEqual([
       ['Ann', true],
       ['Bob', false],

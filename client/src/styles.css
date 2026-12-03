@@ -563,3 +563,11 @@ textarea { resize: vertical; }
   .pool-list { position: static; max-height: 45vh; border-right: 0; border-bottom: 1px solid var(--border); }
   .pool-detail { padding: 1rem 16px 3rem; }
 }
+
+.btn.danger { background: transparent; color: var(--danger); border-color: color-mix(in srgb, var(--danger) 55%, var(--border)); }
+.btn.danger:hover:not(:disabled) { border-color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.pill.ghost { border-style: dashed; color: var(--muted); }
+.pool-item:not(.mine) .pool-item-title { color: var(--ink-2); font-weight: 600; }
+.pool-detail .locked .actions { justify-content: center; }
+.btn.danger-solid { background: #d93b30; border-color: #d93b30; color: #ffffff; }
+.btn.danger-solid:hover:not(:disabled) { background: #b92e25; border-color: #b92e25; }

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.ts';
 import { POOLS_CHANGED, getIdentity } from '../identity.ts';
 import { poolTitle, type PoolListItem } from '../../../shared/types.ts';
@@ -8,7 +8,10 @@ import { ResultsPanel } from './Results.tsx';
 interface MyPool {
   pool: PoolListItem;
   title: string;
+  /** Whether this player has a deck in the pool, and whether it's submitted. */
+  mine: boolean;
   mySubmitted: boolean;
+  isCreator: boolean;
   submitted: number;
 }
 
@@ -16,16 +19,22 @@ const dayKey = (iso: string) => new Date(iso).toDateString();
 const dayLabel = (iso: string) => new Date(iso).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
 const timeLabel = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
 
-/** Pools this player has a deck in, newest first. */
-function myPools(all: PoolListItem[]): MyPool[] {
-  const out: MyPool[] = [];
-  for (const p of all) {
-    const me = getIdentity(p.id);
-    const mine = me && p.players.find((x) => x.deckId === me.deckId);
-    if (!mine) continue;
-    out.push({ pool: p, title: poolTitle(p), mySubmitted: mine.submitted, submitted: p.players.filter((x) => x.submitted).length });
-  }
-  return out.sort((a, b) => b.pool.createdAt.localeCompare(a.pool.createdAt));
+/** Every pool, newest first, marking the ones this player has a deck in. */
+function listPools(all: PoolListItem[]): MyPool[] {
+  return all
+    .map((p) => {
+      const me = getIdentity(p.id);
+      const mine = me ? p.players.find((x) => x.deckId === me.deckId) : undefined;
+      return {
+        pool: p,
+        title: poolTitle(p),
+        mine: !!mine,
+        mySubmitted: !!mine?.submitted,
+        isCreator: !!me && p.creatorDeckId === me.deckId,
+        submitted: p.players.filter((x) => x.submitted).length,
+      };
+    })
+    .sort((a, b) => b.pool.createdAt.localeCompare(a.pool.createdAt));
 }
 
 /**
@@ -34,6 +43,7 @@ function myPools(all: PoolListItem[]): MyPool[] {
  */
 export default function Pools() {
   const { poolId } = useParams();
+  const nav = useNavigate();
   const [pools, setPools] = useState<MyPool[] | null>(null);
   const [error, setError] = useState('');
   const [search, setSearch] = useState('');
@@ -42,7 +52,7 @@ export default function Pools() {
     const load = () =>
       api
         .pools()
-        .then((all) => setPools(myPools(all)))
+        .then((all) => setPools(listPools(all)))
         .catch((e) => setError(e.message));
     load();
     window.addEventListener(POOLS_CHANGED, load);
@@ -68,15 +78,16 @@ export default function Pools() {
     return groups;
   }, [shown]);
 
-  // Opening the page without a pool picked shows the most recent one.
-  const selected = poolId ?? pools?.[0]?.pool.id;
+  // Opening the page without a pool picked shows your most recent one (or the newest pool).
+  const selected = poolId ?? (pools?.find((p) => p.mine) ?? pools?.[0])?.pool.id;
+  const selectedEntry = pools?.find((p) => p.pool.id === selected);
 
   return (
     <main className="pools-page">
-      <aside className="pool-list" aria-label="Your pools">
+      <aside className="pool-list" aria-label="All pools">
         <div className="pool-list-head">
           <h2>
-            Your pools <span className="muted">{pools?.length ?? ''}</span>
+            All pools <span className="muted">{pools?.length ?? ''}</span>
           </h2>
           <input type="search" placeholder="Search pools and players" value={search} onChange={(e) => setSearch(e.target.value)} aria-label="Search pools and players" />
         </div>
@@ -84,7 +95,7 @@ export default function Pools() {
         {!pools && !error && <p className="muted pool-list-note">Loading…</p>}
         {pools && pools.length === 0 && (
           <p className="muted pool-list-note">
-            Pools you open or join will show up here. <Link to="/">Open a pool</Link>
+            No pools yet. <Link to="/">Open the first one</Link>
           </p>
         )}
         {pools && pools.length > 0 && shown.length === 0 && <p className="muted pool-list-note">No pools match “{search}”.</p>}
@@ -97,7 +108,11 @@ export default function Pools() {
             <ul>
               {d.items.map((p) => (
                 <li key={p.pool.id}>
-                  <Link to={`/pools/${p.pool.id}`} className={`pool-item ${p.pool.id === selected ? 'on' : ''}`} aria-current={p.pool.id === selected ? 'page' : undefined}>
+                  <Link
+                    to={`/pools/${p.pool.id}`}
+                    className={`pool-item ${p.pool.id === selected ? 'on' : ''} ${p.mine ? 'mine' : ''}`}
+                    aria-current={p.pool.id === selected ? 'page' : undefined}
+                  >
                     <span className="pool-item-main">
                       <span className="pool-item-title">{p.title}</span>
                       <span className="pool-item-sub">
@@ -105,12 +120,14 @@ export default function Pools() {
                       </span>
                     </span>
                     <span className="pool-item-side">
-                      {p.mySubmitted ? (
+                      {p.mine && !p.mySubmitted ? (
+                        <span className="pill">Building</span>
+                      ) : !p.mine ? (
+                        <span className="pill ghost" title="You’re not in this pool">Join</span>
+                      ) : (
                         <span title={`${p.submitted} of ${p.pool.players.length} decks submitted`}>
                           <b>{p.submitted}</b>/{p.pool.players.length}
                         </span>
-                      ) : (
-                        <span className="pill">Building</span>
                       )}
                     </span>
                   </Link>
@@ -120,7 +137,20 @@ export default function Pools() {
           </section>
         ))}
       </aside>
-      <section className="pool-detail">{selected ? <ResultsPanel key={selected} poolId={selected} /> : pools && <p className="muted">Pick a pool on the left.</p>}</section>
+      <section className="pool-detail">
+        {selected ? (
+          <ResultsPanel
+            key={selected}
+            poolId={selected}
+            title={selectedEntry?.title}
+            isCreator={selectedEntry?.isCreator}
+            deckCount={selectedEntry?.pool.players.length}
+            onDeleted={() => nav('/pools', { replace: true })}
+          />
+        ) : (
+          pools && <p className="muted">Pick a pool on the left.</p>
+        )}
+      </section>
     </main>
   );
 }

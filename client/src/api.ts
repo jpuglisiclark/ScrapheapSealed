@@ -57,6 +57,7 @@ export const api = {
       body: JSON.stringify(update),
     }).catch(() => {});
   },
+  deletePool: (poolId: string, token: string) => call<void>('DELETE', `/pools/${poolId}`, undefined, token),
   results: (poolId: string, token: string) =>
     call<{ pool: PoolWithDecks; decks: Deck[] }>('GET', `/pools/${poolId}/results`, undefined, token),
 };
