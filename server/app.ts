@@ -8,6 +8,7 @@ import { collationRefs, generateCollationPool, type Collation } from '../shared/
 import { COLORS, cleanPoolName, emptyBasics, type Basics, type BasicLands, type CardTemplate, type Deck, type DeckSummary, type Pool, type PoolListItem, type SetInfo } from '../shared/types.ts';
 import { sanitizeLayout } from '../shared/layout.ts';
 import type { Authenticator } from './access.ts';
+import { applyName } from './users.ts';
 
 export interface CardSource {
   fetchSets(): Promise<SetInfo[]>;
@@ -82,8 +83,11 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
   }
   const displayNameOf = (email: string): string | null =>
     ((db.prepare('SELECT display_name FROM users WHERE email = ?').get(email) as any)?.display_name as string | null) ?? null;
-  const rememberName = (email: string | null, name: string) => {
-    if (email) db.prepare('UPDATE users SET display_name = ? WHERE email = ?').run(name, email);
+  /** A signed-in user's permanent name; they must have chosen one before opening or joining pools. */
+  const accountName = (email: string): string => {
+    const name = displayNameOf(email);
+    if (!name) throw new HttpError(409, 'Choose your name first');
+    return name;
   };
 
   /**
@@ -199,12 +203,10 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
         token: d.token,
         playerName: d.player_name,
       }));
-      let displayName = displayNameOf(email);
-      if (!displayName && decks.length) {
-        displayName = decks[decks.length - 1].playerName;
-        rememberName(email, displayName!);
-      }
-      res.json({ authEnabled: true, email, displayName, decks });
+      const displayName = displayNameOf(email);
+      // No name yet: they'll be asked to choose one. Suggest the name on their latest deck, if any.
+      const suggestedName = displayName ? null : (decks[decks.length - 1]?.playerName ?? null);
+      res.json({ authEnabled: true, email, displayName, suggestedName, decks });
     }),
   );
 
@@ -213,8 +215,11 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
     wrap((req, res) => {
       const email = userOf(req);
       if (!email) throw new HttpError(400, 'Sign-in is not enabled');
+      // Names are chosen once, on first sign-in, and can't be changed afterwards.
+      if (displayNameOf(email)) throw new HttpError(409, 'Your name is already set and can’t be changed');
       const name = cleanName(req.body?.displayName);
-      rememberName(email, name);
+      // Decks (and pools) they made before choosing a name show it too.
+      applyName(db, email, name);
       res.json({ authEnabled: true, email, displayName: name });
     }),
   );
@@ -244,8 +249,8 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
     wrap(async (req, res) => {
       const { packCount = 6, createdBy } = req.body ?? {};
       const email = userOf(req);
-      const name = cleanName(createdBy ?? (email ? displayNameOf(email) : undefined), 'Your name');
-      rememberName(email, name);
+      // Signed in: always the account's name, whatever the form sent.
+      const name = email ? accountName(email) : cleanName(createdBy, 'Your name');
       const packs = Number(packCount);
       if (!Number.isInteger(packs) || packs < 1 || packs > 12) throw new HttpError(400, 'Pack count must be 1–12');
       const set = await currentSet();
@@ -273,8 +278,7 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
         const mine: any = db.prepare('SELECT id, token, player_name FROM decks WHERE pool_id = ? AND user_email = ?').get(pool.id, email);
         if (mine) return res.json({ deckId: mine.id, token: mine.token, playerName: mine.player_name });
       }
-      const playerName = cleanName(req.body?.playerName ?? (email ? displayNameOf(email) : undefined));
-      rememberName(email, playerName);
+      const playerName = email ? accountName(email) : cleanName(req.body?.playerName);
       const deckId = id();
       const token = id(24);
       const t = now();
@@ -337,8 +341,8 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
         if (!Number.isInteger(r) || r < 1 || r > 10) throw new HttpError(400, 'Rating must be a whole number from 1 to 10');
         rating = r;
       }
-      const playerName = body.playerName !== undefined ? cleanName(body.playerName) : deck.playerName;
-      if (body.playerName !== undefined) rememberName(userOf(req), playerName);
+      // Signed-in players keep their account name; it can't be changed per deck either.
+      const playerName = body.playerName !== undefined && !userOf(req) ? cleanName(body.playerName) : deck.playerName;
       let submittedAt = deck.submittedAt;
       if (submit === true) {
         const size = main.length + COLORS.reduce((n, c) => n + basics[c], 0);

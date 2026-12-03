@@ -86,6 +86,15 @@ With a named tunnel you can put the site behind Cloudflare Access. Each person t
 
 The server checks the signature Cloudflare puts on every request, so nobody can skip the sign-in by connecting to your computer directly. Decks made before sign-in was turned on are attached to whoever signs in from the browser that made them.
 
+**Player names.** With sign-in on, each person chooses their name the first time they sign in; it's tied to their email and players can't change it. As the owner you can, from a terminal on the computer running the site:
+
+```bash
+npm run users
+npm run rename-user -- someone@example.com "New Name"
+```
+
+The new name applies to all of that player's decks and the pools they opened. (Naming someone who hasn't signed in yet means they skip the name screen.) Players see the change next time they refresh.
+
 ### Railway (connects to this GitHub repo, redeploys on every push)
 
 1. In Railway, create a **New Project → Deploy from GitHub repo** and pick this repo. Railway builds the `Dockerfile` automatically.

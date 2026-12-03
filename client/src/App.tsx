@@ -14,8 +14,8 @@ function Account() {
   if (!me?.email) return null;
   return (
     <div className="account">
-      <span className="account-email" title={me.displayName ? `Signed in as ${me.displayName}` : undefined}>
-        {me.email}
+      <span className="account-email" title={me.email}>
+        <b>{me.displayName}</b> · {me.email}
       </span>
       {/* Cloudflare Access's sign-out page */}
       <a className="back" href="/cdn-cgi/access/logout">

@@ -84,7 +84,7 @@ describe('signed-in mode', () => {
     await request(app).get('/api/pools').set('x-test-email', 'a@x.com').expect(200);
   });
 
-  it('ties decks to emails: remembered names, any device, no duplicates, owner-only', async () => {
+  it('ties decks to emails: one permanent name, any device, no duplicates, owner-only', async () => {
     const app = createApp({ db: openDb(':memory:'), cards, setCode: 'tst', auth: testAuth });
     const as = (email: string) => ({
       get: (u: string) => request(app).get(u).set('x-test-email', email),
@@ -96,11 +96,19 @@ describe('signed-in mode', () => {
 
     expect((await john.post('/api/me/sync', { identities: [] }).expect(200)).body).toMatchObject({ authEnabled: true, email: 'john@x.com', displayName: null, decks: [] });
 
-    // Creating a pool remembers the name; joining it doesn't need the name again.
-    const { id: poolId } = (await john.post('/api/pools', { createdBy: 'John' }).expect(201)).body;
-    const jd = (await john.post(`/api/pools/${poolId}/decks`, {}).expect(201)).body;
-    expect(jd.playerName).toBe('John');
+    // A name has to be chosen before opening a pool, and it's permanent.
+    await john.post('/api/pools', { createdBy: 'John' }).expect(409);
+    await john.put('/api/me', { displayName: '  ' }).expect(400);
+    expect((await john.put('/api/me', { displayName: 'John' }).expect(200)).body.displayName).toBe('John');
+    await john.put('/api/me', { displayName: 'Johnny' }).expect(409);
     expect((await john.post('/api/me/sync', {})).body.displayName).toBe('John');
+
+    // Pools and decks always use the account name, whatever the request says.
+    const { id: poolId } = (await john.post('/api/pools', { createdBy: 'Someone Else' }).expect(201)).body;
+    expect((await john.get(`/api/pools/${poolId}`)).body.createdBy).toBe('John');
+    const jd = (await john.post(`/api/pools/${poolId}/decks`, { playerName: 'Impostor' }).expect(201)).body;
+    expect(jd.playerName).toBe('John');
+    expect((await john.put(`/api/decks/${jd.deckId}`, { playerName: 'Renamed' }).expect(200)).body.playerName).toBe('John');
 
     // Joining again (e.g. from a phone) returns the same deck instead of a new one.
     const again = (await john.post(`/api/pools/${poolId}/decks`, {}).expect(200)).body;
@@ -124,8 +132,10 @@ describe('signed-in mode', () => {
     await john.get(`/api/pools/${poolId}/results`).expect(200);
     await bea.get(`/api/pools/${poolId}/results`).expect(403);
 
-    // Changing my display name.
-    expect((await john.put('/api/me', { displayName: 'Johnny' }).expect(200)).body.displayName).toBe('Johnny');
+    // Bea must choose her own name too before joining.
+    await bea.post(`/api/pools/${poolId}/decks`, {}).expect(409);
+    await bea.put('/api/me', { displayName: 'Bea' }).expect(200);
+    expect((await bea.post(`/api/pools/${poolId}/decks`, {}).expect(201)).body.playerName).toBe('Bea');
   });
 
   it('claims decks made before sign-in when their browser signs in', async () => {
@@ -140,7 +150,13 @@ describe('signed-in mode', () => {
     // The browser that held the token signs in and syncs: the deck becomes John's.
     const synced = (await request(after).post('/api/me/sync').set('x-test-email', 'john@x.com').send({ identities: [{ deckId: old.deckId, token: old.token }] })).body;
     expect(synced.decks.map((d: any) => d.deckId)).toEqual([old.deckId]);
-    expect(synced.displayName).toBe('John');
+    // No name yet: they'll be asked, with their old deck's name suggested.
+    expect(synced).toMatchObject({ displayName: null, suggestedName: 'John' });
+    await request(after).put('/api/me').set('x-test-email', 'john@x.com').send({ displayName: 'Jonathan' }).expect(200);
+    // Choosing a name renames their earlier deck and the pool they opened.
+    const pool = (await request(after).get(`/api/pools/${poolId}`).set('x-test-email', 'john@x.com')).body;
+    expect(pool.createdBy).toBe('Jonathan');
+    expect(pool.decks.map((d: any) => d.playerName)).toEqual(['Jonathan']);
     // From now on it's John's on any device, and nobody else's even with the old token.
     await request(after).get(`/api/decks/${old.deckId}`).set('x-test-email', 'john@x.com').expect(200);
     await request(after).get(`/api/decks/${old.deckId}`).set('x-test-email', 'bea@x.com').set('x-deck-token', old.token).expect(403);

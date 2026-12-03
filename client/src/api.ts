@@ -30,6 +30,8 @@ export interface Me {
   authEnabled: boolean;
   email?: string;
   displayName?: string | null;
+  /** When no name is chosen yet: the name on their latest deck, to prefill. */
+  suggestedName?: string | null;
   decks?: { poolId: string; deckId: string; token: string; playerName: string }[];
 }
 

@@ -5,13 +5,11 @@ import { getAllIdentities, mergeIdentities, setLastName } from './identity.ts';
 interface MeApi {
   /** Null when sign-in is off (decks are tied to this browser). */
   me: Me | null;
-  /** Remember a newly typed display name locally (the server saves it as pools are opened/joined). */
+  /** Remember a name typed on a form (sign-in off only; signed-in names are permanent). */
   rememberName: (name: string) => void;
-  /** Save a new display name. */
-  changeName: (name: string) => Promise<void>;
 }
 
-const Ctx = createContext<MeApi>({ me: null, rememberName: () => {}, changeName: async () => {} });
+const Ctx = createContext<MeApi>({ me: null, rememberName: () => {} });
 export const useMe = () => useContext(Ctx);
 
 /**
@@ -37,15 +35,7 @@ export function MeProvider({ children }: { children: ReactNode }) {
       .catch((e) => setFailed(e.message));
   }, []);
 
-  const rememberName = useCallback((name: string) => {
-    setLastName(name);
-    setMe((m) => (m ? { ...m, displayName: name } : m));
-  }, []);
-  const changeName = useCallback(async (name: string) => {
-    const m = await api.setDisplayName(name);
-    setLastName(name);
-    setMe((cur) => (cur ? { ...cur, displayName: m.displayName } : cur));
-  }, []);
+  const rememberName = useCallback((name: string) => setLastName(name), []);
 
   if (failed)
     return (
@@ -58,5 +48,45 @@ export function MeProvider({ children }: { children: ReactNode }) {
       </main>
     );
   if (me === undefined) return null; // brief: waiting to hear who's signed in
-  return <Ctx.Provider value={{ me, rememberName, changeName }}>{children}</Ctx.Provider>;
+  if (me && !me.displayName) return <ChooseName me={me} onChosen={(name) => setMe({ ...me, displayName: name })} />;
+  return <Ctx.Provider value={{ me, rememberName }}>{children}</Ctx.Provider>;
+}
+
+/** First sign-in: pick the name other players will see. It's permanent. */
+function ChooseName({ me, onChosen }: { me: Me; onChosen: (name: string) => void }) {
+  const [name, setName] = useState(me.suggestedName ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError('');
+    try {
+      const m = await api.setDisplayName(name.trim());
+      setLastName(m.displayName ?? name.trim());
+      onChosen(m.displayName ?? name.trim());
+    } catch (err: any) {
+      setError(err.message);
+      setBusy(false);
+    }
+  }
+  return (
+    <main className="page join-page">
+      <form className="panel join" onSubmit={save}>
+        <p className="eyebrow">Welcome to Scrapheap Sealed</p>
+        <h1>Choose your name</h1>
+        <p className="muted">
+          This is the name other players see on your decks. It’s linked to <b>{me.email}</b> and <b>can’t be changed later</b>.
+        </p>
+        <label>
+          Your name
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} required autoFocus placeholder="e.g. Jess" />
+        </label>
+        {error && <div className="error">{error}</div>}
+        <button className="btn primary big" disabled={busy || !name.trim()}>
+          {busy ? 'Saving…' : 'Continue'}
+        </button>
+      </form>
+    </main>
+  );
 }

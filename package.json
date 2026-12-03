@@ -12,6 +12,8 @@
     "build": "vite build",
     "start": "tsx server/index.ts",
     "update": "git pull && npm install && npm run build",
+    "users": "tsx server/admin.ts list",
+    "rename-user": "tsx server/admin.ts rename",
     "test": "vitest run",
     "typecheck": "tsc --noEmit -p ."
   },
