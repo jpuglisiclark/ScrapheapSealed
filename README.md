@@ -59,7 +59,11 @@ npm run build
 npm start
 ```
 
-That serves the whole site at http://localhost:3001. In a second terminal, install `cloudflared` (Windows: `winget install --id Cloudflare.cloudflared`), then either:
+That serves the whole site at http://localhost:3001.
+
+To update to the latest version later, run `npm run update` (it pulls from GitHub, installs dependencies and rebuilds), then stop `npm start` with Ctrl+C and start it again. Pools, decks and your `.env` settings are kept.
+
+In a second terminal, install `cloudflared` (Windows: `winget install --id Cloudflare.cloudflared`), then either:
 
 - **Quick tunnel (no account):** run `cloudflared tunnel --url http://localhost:3001` and share the `https://….trycloudflare.com` address it prints. The address changes every time you restart it, which breaks old pool links and makes players lose track of their decks, so this is best for trying things out.
 - **Named tunnel (permanent address, needs a domain on Cloudflare):** in the Cloudflare dashboard go to Zero Trust → Networks → Tunnels → Create a tunnel (Cloudflared). Run the `cloudflared service install …` command it shows; that installs it as a Windows service that starts with your computer. Then add a public hostname (e.g. `sealed.yourdomain.com`) pointing to `http://localhost:3001`.
