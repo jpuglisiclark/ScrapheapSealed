@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { api } from '../api.ts';
 import { getIdentity, getLastName, setIdentity, setLastName } from '../identity.ts';
-import type { PoolListItem, SetInfo } from '../../../shared/types.ts';
+import { poolTitle, type PoolListItem, type SetInfo } from '../../../shared/types.ts';
 
 type Tab = 'new' | 'past';
 
@@ -81,11 +81,9 @@ function PastPools() {
         return (
           <li key={p.id} className="panel past-pool">
             <div className="pp-main">
-              <h3>
-                {p.setName} <span className="muted">· opened by {p.createdBy}</span>
-              </h3>
+              <h3>{poolTitle(p)}</h3>
               <p className="muted small">
-                {new Date(p.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} · {submitted}/{p.players.length} decks
+                {p.setName} · {new Date(p.createdAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })} · {submitted}/{p.players.length} decks
                 submitted
               </p>
               <div className="who">

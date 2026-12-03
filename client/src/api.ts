@@ -31,10 +31,20 @@ export const api = {
   pools: () => call<PoolListItem[]>('GET', '/pools'),
   createPool: (b: { packCount: number; createdBy: string }) => call<{ id: string }>('POST', '/pools', b),
   pool: (id: string) => call<PoolWithDecks>('GET', `/pools/${id}`),
+  renamePool: (id: string, name: string, token: string) => call<PoolWithDecks>('PUT', `/pools/${id}`, { name }, token),
   join: (poolId: string, playerName: string) =>
     call<{ deckId: string; token: string; playerName: string }>('POST', `/pools/${poolId}/decks`, { playerName }),
   deck: (deckId: string, token: string) => call<Deck>('GET', `/decks/${deckId}`, undefined, token),
   saveDeck: (deckId: string, token: string, update: DeckUpdate) => call<Deck>('PUT', `/decks/${deckId}`, update, token),
+  /** Fire-and-forget save that still completes while the page is closing or reloading. */
+  saveDeckOnExit: (deckId: string, token: string, update: DeckUpdate) => {
+    fetch(`/api/decks/${deckId}`, {
+      method: 'PUT',
+      keepalive: true,
+      headers: { 'Content-Type': 'application/json', 'X-Deck-Token': token },
+      body: JSON.stringify(update),
+    }).catch(() => {});
+  },
   results: (poolId: string, token: string) =>
     call<{ pool: PoolWithDecks; decks: Deck[] }>('GET', `/pools/${poolId}/results`, undefined, token),
 };

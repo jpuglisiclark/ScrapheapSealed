@@ -2,15 +2,27 @@ import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.ts';
 import { getIdentity, getLastName, setIdentity, setLastName } from '../identity.ts';
-import type { PoolWithDecks } from '../../../shared/types.ts';
+import { poolTitle, type PoolWithDecks } from '../../../shared/types.ts';
 
-export function CopyButton({ text, label = 'Copy', className = 'btn' }: { text: string; label?: string; className?: string }) {
+export function CopyButton({
+  text,
+  label = 'Copy',
+  className = 'btn',
+  beforeCopy,
+}: {
+  text: string;
+  label?: string;
+  className?: string;
+  /** Return false to cancel the copy (e.g. something must be filled in first). */
+  beforeCopy?: () => boolean | Promise<boolean>;
+}) {
   const [done, setDone] = useState(false);
   return (
     <button
       type="button"
       className={className}
       onClick={async () => {
+        if (beforeCopy && !(await beforeCopy())) return;
         try {
           await navigator.clipboard.writeText(text);
           setDone(true);
@@ -59,8 +71,8 @@ export default function Join() {
   return (
     <main className="page join-page">
       <form onSubmit={join} className="panel join">
-        <p className="eyebrow">{pool.setName} sealed pool</p>
-        <h1>{pool.createdBy} invited you to build this pool</h1>
+        <p className="eyebrow">{pool.setName} sealed pool · {pool.createdBy} invited you</p>
+        <h1>{poolTitle(pool)}</h1>
         <p className="muted">
           {pool.packCount} play boosters · {pool.cards.length} cards
           {pool.decks.length > 0 && ` · ${pool.decks.map((d) => d.playerName).join(', ')} building`}

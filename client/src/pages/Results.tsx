@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api.ts';
 import { getIdentity } from '../identity.ts';
-import { COLORS, COLOR_NAMES, type Color, type Deck, type Pool, type PoolWithDecks } from '../../../shared/types.ts';
+import { COLORS, COLOR_NAMES, poolTitle, type Color, type Deck, type Pool, type PoolWithDecks } from '../../../shared/types.ts';
 import { basicCard, groupBasics } from '../../../shared/layout.ts';
 import { comparePool, type DeckAnalysis } from '../../../shared/analytics.ts';
 import { CURVE_LABELS, curveBucket, isLand } from '../../../shared/cards.ts';
@@ -167,6 +167,7 @@ export default function Results() {
       <div className="results-head">
         <div>
           <Link to="/?tab=past" className="back">← Past pools</Link>
+          <p className="eyebrow results-pool">{poolTitle(pool)}</p>
           <h1>How everyone built this pool</h1>
           {pending.length > 0 && (
             <p className="muted">

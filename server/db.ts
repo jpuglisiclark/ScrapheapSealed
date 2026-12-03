@@ -47,6 +47,12 @@ export function openDb(file: string): DB {
   addColumn(db, 'pools', 'basic_lands', "TEXT NOT NULL DEFAULT '{}'");
   addColumn(db, 'decks', 'layout', 'TEXT');
   addColumn(db, 'decks', 'rating', 'INTEGER');
+  addColumn(db, 'pools', 'name', 'TEXT');
+  addColumn(db, 'pools', 'creator_deck_id', 'TEXT');
+  // Pools made before creators were recorded: the first deck in a pool belongs to whoever opened it.
+  db.exec(`UPDATE pools SET creator_deck_id =
+    (SELECT id FROM decks WHERE decks.pool_id = pools.id ORDER BY created_at LIMIT 1)
+    WHERE creator_deck_id IS NULL`);
   return db;
 }
 

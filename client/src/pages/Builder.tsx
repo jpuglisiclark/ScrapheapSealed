@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.ts';
 import { getIdentity } from '../identity.ts';
-import { COLORS, COLOR_NAMES, type Color, type Layout, type PoolCard, type PoolWithDecks } from '../../../shared/types.ts';
+import { COLORS, COLOR_NAMES, MAX_POOL_NAME, UNTITLED_POOL, possessive, poolTitle, type Color, type Layout, type PoolCard, type PoolWithDecks } from '../../../shared/types.ts';
 import { BASIC_NAMES, basicsCount, cardColors, curveBucket, exportDecklist, isCreature, isLand, totalPips } from '../../../shared/cards.ts';
 import { useRating } from '../components/RatingDialog.tsx';
 import {
@@ -305,6 +305,8 @@ export default function Builder() {
   const loaded = useRef(false);
   const [dialog, confirmInApp] = useConfirm();
   const [ratingDialog, askRating] = useRating();
+  const [nameDraft, setNameDraft] = useState('');
+  const nameInputRef = useRef<HTMLInputElement>(null);
   const nav = useNavigate();
   const [showRares, setShowRares] = useState(false);
   layoutRef.current = layout;
@@ -314,6 +316,7 @@ export default function Builder() {
     Promise.all([api.pool(poolId), api.deck(me.deckId, me.token)])
       .then(([p, d]) => {
         setPool(p);
+        setNameDraft(p.name ?? '');
         setMeta({ playerName: d.playerName, notes: d.notes, submittedAt: d.submittedAt, rating: d.rating });
         setLayout(reconcileLayout(p, d.main, d.basics, d.layout));
         // First time this player opens their pool: a deck nobody has arranged or added to yet.
@@ -325,6 +328,22 @@ export default function Builder() {
   const byUid = useMemo(() => new Map(pool?.cards.map((c) => [c.uid, c])), [pool]);
   const getCard = useMemo(() => (u: string) => (isBasicId(u) && pool ? basicCard(pool, u) : byUid.get(u)!), [pool, byUid]);
 
+  // The change waiting for the autosave timer, if any. Sent straight away if the page is
+  // closed, reloaded or left before the timer fires, so a last-second change isn't lost.
+  const unsaved = useRef<{ deckId: string; token: string; update: Parameters<typeof api.saveDeck>[2] } | null>(null);
+  useEffect(() => {
+    const flush = () => {
+      if (!unsaved.current) return;
+      api.saveDeckOnExit(unsaved.current.deckId, unsaved.current.token, unsaved.current.update);
+      unsaved.current = null;
+    };
+    window.addEventListener('pagehide', flush);
+    return () => {
+      window.removeEventListener('pagehide', flush);
+      flush(); // leaving the builder inside the app (e.g. "← Pools")
+    };
+  }, []);
+
   // Debounced autosave of layout and notes.
   useEffect(() => {
     if (!layout || !meta || !me) return;
@@ -334,10 +353,13 @@ export default function Builder() {
     }
     if (meta.submittedAt) return;
     setSave('pending');
+    const update = { main: mainFromLayout(layout), basics: basicsFromLayout(layout), layout, notes: meta.notes };
+    unsaved.current = { deckId: me.deckId, token: me.token, update };
     const t = setTimeout(() => {
+      unsaved.current = null;
       setSave('saving');
       api
-        .saveDeck(me.deckId, me.token, { main: mainFromLayout(layout), basics: basicsFromLayout(layout), layout, notes: meta.notes })
+        .saveDeck(me.deckId, me.token, update)
         .then(() => setSave('saved'))
         .catch(() => setSave('error'));
     }, 600);
@@ -366,6 +388,7 @@ export default function Builder() {
   if (!pool || !meta || !layout) return <main className="page"><p className="muted">Loading your pool…</p></main>;
 
   const locked = !!meta.submittedAt;
+  const isCreator = !!me && pool.creatorDeckId === me.deckId;
   const deckUids = layout.deck.flat();
   const mainCards = mainFromLayout(layout).map(getCard);
   const basics = basicsFromLayout(layout);
@@ -625,6 +648,7 @@ export default function Builder() {
 
   async function setSubmitted(submitted: boolean) {
     if (!me || !layout || !meta) return;
+    if (submitted && !(await ensureNamed('submit your deck'))) return;
     if (submitted && total < MIN_DECK) {
       await confirmInApp({
         title: 'Deck too small',
@@ -641,6 +665,7 @@ export default function Builder() {
       rating = r;
     }
     setSave('saving');
+    unsaved.current = null;
     try {
       const d = await api.saveDeck(
         me.deckId,
@@ -660,6 +685,30 @@ export default function Builder() {
       setSave('error');
       alert(e.message);
     }
+  }
+
+  /** Save the pool name typed by the creator (blank keeps it untitled). */
+  async function saveName(): Promise<boolean> {
+    if (!me || !pool) return false;
+    const name = nameDraft.trim();
+    if (!name || name === pool.name) return !!name;
+    try {
+      const updated = await api.renamePool(pool.id, name, me.token);
+      setPool(updated);
+      setNameDraft(updated.name ?? '');
+      return true;
+    } catch (e: any) {
+      alert(e.message);
+      return false;
+    }
+  }
+  /** The creator has to name the pool before sharing it or submitting. */
+  async function ensureNamed(action: string): Promise<boolean> {
+    if (!isCreator) return true;
+    if (await saveName()) return true;
+    await confirmInApp({ title: 'Name your pool', message: `Give your pool a name before you ${action}.`, confirmLabel: 'OK', alertOnly: true });
+    nameInputRef.current?.focus();
+    return false;
   }
 
   const decklist = exportDecklist(
@@ -700,10 +749,34 @@ export default function Builder() {
       <div className="builder-bar">
         <div className="bar-left">
           <Link to="/?tab=past" className="back">← Pools</Link>
+          {isCreator ? (
+            <label className="pool-name">
+              <span>{possessive(pool.createdBy)}</span>
+              <input
+                ref={nameInputRef}
+                value={nameDraft}
+                maxLength={MAX_POOL_NAME}
+                placeholder={UNTITLED_POOL}
+                aria-label="Pool name"
+                title="Name your pool"
+                onChange={(e) => setNameDraft(e.target.value)}
+                onBlur={() => saveName()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') e.currentTarget.blur();
+                  if (e.key === 'Escape') {
+                    setNameDraft(pool.name ?? '');
+                    e.currentTarget.blur();
+                  }
+                }}
+              />
+            </label>
+          ) : (
+            <span className="pool-title">{poolTitle(pool)}</span>
+          )}
           <span className="muted">
-            {pool.setName} · building as <b>{meta.playerName}</b>
+            building as <b>{meta.playerName}</b>
           </span>
-          <CopyButton text={poolUrl} label="Copy pool link" className="btn" />
+          <CopyButton text={poolUrl} label="Copy pool link" className="btn" beforeCopy={() => ensureNamed('share it')} />
           <label className="size-slider">
             Card size
             <input type="range" min={MIN_CARD_W} max={MAX_CARD_W} step={4} value={cardW} onChange={(e) => changeCardSize(Number(e.target.value))} />

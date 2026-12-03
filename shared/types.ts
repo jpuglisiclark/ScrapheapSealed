@@ -67,6 +67,10 @@ export interface Pool {
   cards: PoolCard[];
   /** Basic land printings used to show basics as cards. */
   basicLands: BasicLands;
+  /** Name the creator gave the pool; null until they name it ("Untitled Pool"). */
+  name: string | null;
+  /** The creator's deck: only its owner can rename the pool. */
+  creatorDeckId: string | null;
 }
 
 export interface PoolWithDecks extends Pool {
@@ -87,6 +91,7 @@ export interface Layout {
 
 export interface PoolListItem {
   id: string;
+  name: string | null;
   setCode: string;
   setName: string;
   createdBy: string;
@@ -114,4 +119,18 @@ export interface Identity {
   deckId: string;
   token: string;
   playerName: string;
+}
+
+export const UNTITLED_POOL = 'Untitled Pool';
+export const MAX_POOL_NAME = 40;
+
+/** "John's Friday Night" (or "James' Friday Night"). */
+export function poolTitle(p: { createdBy: string; name: string | null }): string {
+  return `${possessive(p.createdBy)} ${p.name?.trim() || UNTITLED_POOL}`;
+}
+
+/** "John’s" / "James’" */
+export function possessive(owner: string): string {
+  const o = owner.trim();
+  return /s$/i.test(o) ? `${o}’` : `${o}’s`;
 }

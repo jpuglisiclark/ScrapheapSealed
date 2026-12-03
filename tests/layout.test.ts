@@ -5,7 +5,7 @@ import { card } from './fixtures.ts';
 
 const pc = (uid: string, p: Parameters<typeof card>[0]): PoolCard => ({ ...card(p), uid, foil: false, pack: 1 });
 const pool: Pool = {
-  id: 'p', setCode: 't', setName: 'T', boosterType: 'play', packCount: 1, createdBy: '', createdAt: '',
+  id: 'p', setCode: 't', setName: 'T', boosterType: 'play', packCount: 1, createdBy: '', createdAt: '', name: null, creatorDeckId: null,
   basicLands: { G: card({ name: 'Forest', typeLine: 'Basic Land — Forest', image: 'forest.jpg' }) },
   cards: [
     pc('a', { name: 'Two Drop', colors: ['G'], manaCost: '{1}{G}', cmc: 2 }),
@@ -108,5 +108,11 @@ describe('layout', () => {
       { uid: 'b', ids: ['b'] },
       { uid: 'basic-W-1', ids: ['basic-W-1'] },
     ]);
+  });
+
+  it('titles pools with the creator\u2019s name', async () => {
+    const { poolTitle } = await import('../shared/types.ts');
+    expect(poolTitle({ createdBy: 'John', name: 'Friday Night' })).toBe('John\u2019s Friday Night');
+    expect(poolTitle({ createdBy: 'James', name: null })).toBe('James\u2019 Untitled Pool');
   });
 });

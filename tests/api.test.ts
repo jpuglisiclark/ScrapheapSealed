@@ -40,6 +40,14 @@ describe('API', () => {
     const ann = (await request(app).post(`/api/pools/${poolId}/decks`).send({ playerName: 'Ann' }).expect(201)).body;
     const bob = (await request(app).post(`/api/pools/${poolId}/decks`).send({ playerName: 'Bob' }).expect(201)).body;
 
+    // Pools start unnamed; the first player to join (the opener) is the creator and can rename it
+    expect((await request(app).get(`/api/pools/${poolId}`)).body).toMatchObject({ name: null, creatorDeckId: ann.deckId });
+    await request(app).put(`/api/pools/${poolId}`).set('x-deck-token', bob.token).send({ name: 'Bob was here' }).expect(403);
+    await request(app).put(`/api/pools/${poolId}`).send({ name: 'No token' }).expect(403);
+    await request(app).put(`/api/pools/${poolId}`).set('x-deck-token', ann.token).send({ name: '   ' }).expect(400);
+    const renamed = await request(app).put(`/api/pools/${poolId}`).set('x-deck-token', ann.token).send({ name: '  Friday Night  ' }).expect(200);
+    expect(renamed.body.name).toBe('Friday Night');
+
     // Can't edit someone else's deck
     await request(app).put(`/api/decks/${ann.deckId}`).set('x-deck-token', bob.token).send({ main: [] }).expect(403);
 
@@ -88,6 +96,7 @@ describe('API', () => {
 
     const list = (await request(app).get('/api/pools').expect(200)).body;
     expect(list.map((p: any) => p.createdBy)).toEqual(['Cy', 'Ann']);
+    expect(list.map((p: any) => p.name)).toEqual([null, 'Friday Night']);
     expect(list[1].players.map((p: any) => [p.playerName, p.submitted])).toEqual([
       ['Ann', true],
       ['Bob', false],

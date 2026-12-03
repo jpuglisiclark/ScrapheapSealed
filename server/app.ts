@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import type { DB } from './db.ts';
 import { generatePool } from '../shared/booster.ts';
 import { collationRefs, generateCollationPool, type Collation } from '../shared/collation.ts';
-import { COLORS, emptyBasics, type Basics, type BasicLands, type CardTemplate, type Deck, type DeckSummary, type Pool, type PoolListItem, type SetInfo } from '../shared/types.ts';
+import { COLORS, MAX_POOL_NAME, emptyBasics, type Basics, type BasicLands, type CardTemplate, type Deck, type DeckSummary, type Pool, type PoolListItem, type SetInfo } from '../shared/types.ts';
 import { sanitizeLayout } from '../shared/layout.ts';
 
 export interface CardSource {
@@ -84,6 +84,8 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
       createdAt: r.created_at,
       cards: JSON.parse(r.cards),
       basicLands: JSON.parse(r.basic_lands ?? '{}'),
+      name: r.name ?? null,
+      creatorDeckId: r.creator_deck_id ?? null,
     };
   }
 
@@ -135,10 +137,11 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
   app.get(
     '/api/pools',
     wrap((_req, res) => {
-      const pools = db.prepare('SELECT id, set_code, set_name, created_by, created_at FROM pools ORDER BY created_at DESC LIMIT 200').all() as any[];
+      const pools = db.prepare('SELECT id, name, set_code, set_name, created_by, created_at FROM pools ORDER BY created_at DESC LIMIT 200').all() as any[];
       const decks = db.prepare('SELECT id, pool_id, player_name, submitted_at FROM decks ORDER BY created_at').all() as any[];
       const out: PoolListItem[] = pools.map((p) => ({
         id: p.id,
+        name: p.name ?? null,
         setCode: p.set_code,
         setName: p.set_name,
         createdBy: p.created_by,
@@ -182,7 +185,23 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
       db.prepare(
         'INSERT INTO decks (id, pool_id, player_name, token, main, basics, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       ).run(deckId, pool.id, playerName, token, '[]', JSON.stringify(emptyBasics()), '', t, t);
+      // Whoever opens a pool joins it straight away, so the first deck is the creator's.
+      if (!pool.creatorDeckId) db.prepare('UPDATE pools SET creator_deck_id = ? WHERE id = ?').run(deckId, pool.id);
       res.status(201).json({ deckId, token, playerName });
+    }),
+  );
+
+  /** Rename a pool. Only the creator (holder of the creator deck's token) may do this. */
+  app.put(
+    '/api/pools/:poolId',
+    wrap((req, res) => {
+      const pool = loadPool(req.params.poolId);
+      const creator: any = pool.creatorDeckId ? db.prepare('SELECT token FROM decks WHERE id = ?').get(pool.creatorDeckId) : null;
+      if (!creator || !tokensMatch(req.header('x-deck-token') ?? '', creator.token)) throw new HttpError(403, 'Only the pool’s creator can rename it');
+      const name = typeof req.body?.name === 'string' ? req.body.name.trim().slice(0, MAX_POOL_NAME) : '';
+      if (!name) throw new HttpError(400, 'Pool name is required');
+      db.prepare('UPDATE pools SET name = ? WHERE id = ?').run(name, pool.id);
+      res.json({ ...loadPool(pool.id), decks: deckSummaries(pool.id) });
     }),
   );
 

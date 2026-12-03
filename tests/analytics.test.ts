@@ -7,7 +7,7 @@ import { card } from './fixtures.ts';
 const pc = (uid: string, p: Parameters<typeof card>[0]): PoolCard => ({ ...card(p), uid, foil: false, pack: 1 });
 
 const pool: Pool = {
-  id: 'p', setCode: 'tst', setName: 'Test', boosterType: 'play', packCount: 1, createdBy: 'a', createdAt: '', basicLands: {},
+  id: 'p', setCode: 'tst', setName: 'Test', boosterType: 'play', packCount: 1, createdBy: 'a', createdAt: '', basicLands: {}, name: null, creatorDeckId: null,
   cards: [
     pc('1', { name: 'Bear', colors: ['G'], manaCost: '{1}{G}', cmc: 2 }),
     pc('2', { name: 'Bear', colors: ['G'], manaCost: '{1}{G}', cmc: 2 }),
