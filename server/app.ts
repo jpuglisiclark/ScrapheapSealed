@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import type { DB } from './db.ts';
 import { generatePool } from '../shared/booster.ts';
 import { collationRefs, generateCollationPool, type Collation } from '../shared/collation.ts';
-import { COLORS, cleanPoolName, emptyBasics, type Basics, type BasicLands, type CardTemplate, type PoolCard, type Deck, type DeckSummary, type Pool, type PoolListItem, type SetInfo } from '../shared/types.ts';
+import { COLORS, cleanPoolName, emptyBasics, type Basics, type BasicLands, type BoosterType, type CardTemplate, type PoolCard, type Deck, type DeckSummary, type Pool, type PoolListItem, type SetInfo } from '../shared/types.ts';
 import { sanitizeLayout } from '../shared/layout.ts';
 import type { Authenticator } from './access.ts';
 import { applyName } from './users.ts';
@@ -26,10 +26,12 @@ export interface AppOptions {
   cards: CardSource;
   staticDir?: string;
   setCacheMs?: number;
-  /** The only set pools are opened from. */
+  /** The set the New Pool page starts on. */
   setCode?: string;
-  /** Exact booster collation for that set; without one, packs use the generic approximation. */
+  /** Exact booster collation for the default set (same as collations[setCode]). */
   collation?: Collation;
+  /** Exact booster collations by set code; other sets use the generic pack approximation. */
+  collations?: Record<string, Collation>;
   /**
    * Sign-in (e.g. Cloudflare Access). When set, every API request must come from a
    * signed-in user and decks belong to that user's email. Without it, decks are
@@ -67,14 +69,17 @@ function tokensMatch(a: string, b: string) {
   return x.length === y.length && crypto.timingSafeEqual(x, y);
 }
 
-export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1000, setCode = 'trk', collation, auth, adminEmails = [] }: AppOptions) {
+export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1000, setCode = 'trk', collation, collations = {}, auth, adminEmails = [] }: AppOptions) {
   const admins = new Set(adminEmails.map((e) => e.trim().toLowerCase()).filter(Boolean));
   const isAdmin = (req: Request) => !!auth && admins.has(userOf(req) ?? '');
-  // Cache key changes whenever the collation's card list changes.
-  const collationRefList = collation ? collationRefs(collation) : [];
-  const collationKey = collation
-    ? `collation:${crypto.createHash('sha1').update(JSON.stringify(collationRefList)).digest('hex').slice(0, 12)}`
-    : '';
+  // Exact collations by set; each one's saved card data is keyed by a hash of its card list.
+  const allCollations: Record<string, Collation> = { ...collations, ...(collation ? { [setCode]: collation } : {}) };
+  const collationInfo = new Map(
+    Object.entries(allCollations).map(([code, c]) => {
+      const refs = collationRefs(c);
+      return [code, { collation: c, refs, key: `collation:${crypto.createHash('sha1').update(JSON.stringify(refs)).digest('hex').slice(0, 12)}` }];
+    }),
+  );
   const app = express();
   app.use(express.json({ limit: '200kb' }));
 
@@ -204,14 +209,15 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
   }
 
   /** Set names to fall back on if Scryfall has never been reachable. */
-  const KNOWN_SETS: Record<string, string> = { trk: 'Star Trek' };
+  const KNOWN_SETS: Record<string, { name: string; releasedAt: string }> = { trk: { name: 'Star Trek', releasedAt: '2026-11-13' } };
 
-  async function currentSet(): Promise<SetInfo> {
+  /** Every set pools can be opened from (newest first), always including the default set. */
+  async function availableSets(): Promise<SetInfo[]> {
     let sets: SetInfo[] = [];
     const loadSets = () => cached('sets', () => cards.fetchSets(), 24 * 3600 * 1000);
     const saved = db.prepare("SELECT 1 FROM set_cache WHERE code = 'sets'").get();
     if (!saved && KNOWN_SETS[setCode]) {
-      // Known set and nothing saved yet: answer now, fetch the set list in the background.
+      // Nothing saved yet: answer now with the default set, fetch the list in the background.
       loadSets().catch((e) => console.warn(`Couldn't load the set list from Scryfall (${e?.message ?? e})`));
     } else {
       try {
@@ -220,11 +226,26 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
         console.warn(`Couldn't load the set list from Scryfall (${e?.message ?? e})`);
       }
     }
-    const set = sets.find((s) => s.code === setCode);
-    if (set) return set;
-    if (sets.length && !KNOWN_SETS[setCode]) throw new HttpError(500, `Set ${setCode.toUpperCase()} is not available`);
-    return { code: setCode, name: KNOWN_SETS[setCode] ?? setCode.toUpperCase(), releasedAt: '', setType: 'expansion', iconSvg: '' };
+    if (!sets.some((s) => s.code === setCode)) {
+      if (sets.length && !KNOWN_SETS[setCode]) throw new HttpError(500, `Set ${setCode.toUpperCase()} is not available`);
+      sets = [{ code: setCode, name: KNOWN_SETS[setCode]?.name ?? setCode.toUpperCase(), releasedAt: KNOWN_SETS[setCode]?.releasedAt ?? '', setType: 'expansion', iconSvg: '' }, ...sets];
+    }
+    return sets;
   }
+
+  async function findSet(code: string): Promise<SetInfo> {
+    const set = (await availableSets()).find((s) => s.code === code);
+    if (!set) throw new HttpError(400, 'Unknown set');
+    return set;
+  }
+  const currentSet = () => findSet(setCode);
+
+  /**
+   * Which boosters a set's pools use: its exact collation if we have one, otherwise Play
+   * Boosters for sets from Murders at Karlov Manor (Feb 2024) on, Draft Boosters before.
+   */
+  const boosterFor = (set: SetInfo): BoosterType =>
+    collationInfo.has(set.code) || !set.releasedAt || set.releasedAt >= '2024-02-09' ? 'play' : 'draft';
 
   const wrap = (fn: (req: Request, res: Response) => unknown) => (req: Request, res: Response, next: NextFunction) =>
     Promise.resolve(fn(req, res)).catch(next);
@@ -274,7 +295,13 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
     }),
   );
 
-  app.get('/api/config', wrap(async (_req, res) => res.json({ set: await currentSet(), boosterType: 'play' })));
+  app.get(
+    '/api/config',
+    wrap(async (_req, res) => {
+      const sets = (await availableSets()).map((s) => ({ ...s, boosterType: boosterFor(s) }));
+      res.json({ set: sets.find((s) => s.code === setCode), sets });
+    }),
+  );
 
   app.get(
     '/api/pools',
@@ -298,21 +325,23 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
   app.post(
     '/api/pools',
     wrap(async (req, res) => {
-      const { packCount = 6, createdBy } = req.body ?? {};
+      const { packCount = 6, createdBy, setCode: requested } = req.body ?? {};
       const email = userOf(req);
       // Signed in: always the account's name, whatever the form sent.
       const name = email ? accountName(email) : cleanName(createdBy, 'Your name');
       const packs = Number(packCount);
       if (!Number.isInteger(packs) || packs < 1 || packs > 12) throw new HttpError(400, 'Pack count must be 1–12');
-      const set = await currentSet();
+      const set = await findSet(typeof requested === 'string' && requested ? requested : setCode);
+      const boosterType = boosterFor(set);
       const basicLands = await cached(`basics:${set.code}`, () => cards.fetchBasics(set.code));
-      const pool = collation
-        ? generateCollationPool(collation, await cached(collationKey, () => cards.fetchCards(collationRefList)), packs)
-        : generatePool(await cached(set.code, () => cards.fetchSetCards(set.code)), 'play', packs);
+      const exact = collationInfo.get(set.code);
+      const pool = exact
+        ? generateCollationPool(exact.collation, await cached(exact.key, () => cards.fetchCards(exact.refs)), packs)
+        : generatePool(await cached(set.code, () => cards.fetchSetCards(set.code)), boosterType, packs);
       const poolId = id();
       db.prepare(
         'INSERT INTO pools (id, set_code, set_name, booster_type, pack_count, created_by, created_at, cards, basic_lands) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      ).run(poolId, set.code, set.name, 'play', packs, name, now(), JSON.stringify(pool), JSON.stringify(basicLands));
+      ).run(poolId, set.code, set.name, boosterType, packs, name, now(), JSON.stringify(pool), JSON.stringify(basicLands));
       res.status(201).json({ id: poolId });
     }),
   );
@@ -384,12 +413,21 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
         if (!byName.has(norm(front))) byName.set(norm(front), c);
         if (printKey) byPrint.set(printKey, c);
       };
-      const saved: any = collation ? db.prepare('SELECT data FROM set_cache WHERE code = ?').get(collationKey) : null;
-      let localSet = 0;
-      if (saved) for (const [key, c] of Object.entries(JSON.parse(saved.data) as Record<string, CardTemplate>)) index(c, key);
+      // Saved card data for every set this site has opened packs from.
+      const setOf = new Map<CardTemplate, string>();
+      const keyToSet = new Map([...collationInfo].map(([code, info]) => [info.key, code]));
+      for (const row of db.prepare("SELECT code, data FROM set_cache WHERE code != 'sets' AND code NOT LIKE 'basics:%'").all() as any[]) {
+        const data = JSON.parse(row.data);
+        const code = keyToSet.get(row.code) ?? (row.code.startsWith('collation:') ? null : row.code);
+        if (!code) continue;
+        const entries: [string | undefined, CardTemplate][] = Array.isArray(data) ? data.map((c: CardTemplate) => [undefined, c]) : Object.entries(data);
+        for (const [key, c] of entries) {
+          index(c, key);
+          setOf.set(c, code);
+        }
+      }
       const all = [...deckEntries, ...sideEntries];
       const find = (e: ImportEntry) => (e.set && e.collectorNumber ? byPrint.get(`${e.set}:${e.collectorNumber}`) : undefined) ?? byName.get(norm(e.name));
-      localSet = all.filter((e) => find(e)).length;
       const unknown = [...new Map(all.filter((e) => !find(e)).map((e) => [norm(e.name), { name: e.name, set: e.set }])).values()];
       if (unknown.length) {
         let found: CardTemplate[] = [];
@@ -417,11 +455,14 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
       add(deckEntries, parsed.hasDeck);
       add(sideEntries, false);
 
-      // All cards from this site's set: call it that set; otherwise just "Imported".
-      const set = localSet === all.length ? await currentSet() : { code: 'imp', name: 'Imported' };
+      // All cards from one set this site knows: call the pool that set; otherwise "Imported".
+      const codes = new Set(all.map((e) => setOf.get(find(e)!) ?? '?'));
+      const only = codes.size === 1 ? [...codes][0] : '?';
+      const set = only !== '?' ? await findSet(only).catch(() => ({ code: 'imp', name: 'Imported' })) : { code: 'imp', name: 'Imported' };
       let basicLands: BasicLands = {};
       try {
-        basicLands = await cached(`basics:${setCode}`, () => cards.fetchBasics(setCode));
+        const basicsSet = set.code === 'imp' ? setCode : set.code;
+        basicLands = await cached(`basics:${basicsSet}`, () => cards.fetchBasics(basicsSet));
       } catch {
         /* basics then show as plain text cards */
       }

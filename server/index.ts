@@ -14,10 +14,14 @@ if (fs.existsSync('.env')) process.loadEnvFile('.env');
 const port = Number(process.env.PORT ?? 3001);
 const db = openDb(process.env.DB_PATH ?? path.resolve('data/sealed.db'));
 const setCode = process.env.SET_CODE ?? 'trk';
-// An exact booster collation for the set, if one is provided in server/collations/<set>.txt.
-const collationFile = path.resolve('server/collations', `${setCode}.txt`);
-const collation = fs.existsSync(collationFile) ? parseCollation(fs.readFileSync(collationFile, 'utf8')) : undefined;
-if (collation) console.log(`Using booster collation: ${collation.name}`);
+// Exact booster collations: server/collations/<set code>.txt (Draftmancer format).
+const collationDir = path.resolve('server/collations');
+const collations = Object.fromEntries(
+  (fs.existsSync(collationDir) ? fs.readdirSync(collationDir) : [])
+    .filter((f) => f.endsWith('.txt'))
+    .map((f) => [path.basename(f, '.txt').toLowerCase(), parseCollation(fs.readFileSync(path.join(collationDir, f), 'utf8'))]),
+);
+for (const [code, c] of Object.entries(collations)) console.log(`Booster collation for ${code.toUpperCase()}: ${c.name}`);
 
 // Sign-in through Cloudflare Access, when configured (see README).
 const team = process.env.CF_ACCESS_TEAM_DOMAIN;
@@ -32,7 +36,7 @@ const app = createApp({
   db,
   cards: scryfall,
   setCode,
-  collation,
+  collations,
   auth,
   // Site owners: comma-separated emails in ADMIN_EMAILS (e.g. in .env). Needs sign-in to be on.
   adminEmails: (process.env.ADMIN_EMAILS ?? '').split(','),

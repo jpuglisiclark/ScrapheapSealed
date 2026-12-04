@@ -2,7 +2,7 @@
 
 Collaborative Magic: The Gathering sealed deck building.
 
-1. **Open** a sealed pool of Star Trek (TRK) play boosters (6 packs by default) and go straight into building.
+1. **Open** a sealed pool of any draftable set (Star Trek (TRK) by default; play boosters for recent sets, draft boosters for older ones; 6 packs by default) and go straight into building.
 2. **Share** the pool link (the **Copy pool link** button in the builder). No accounts — each builder just enters a name.
 3. **Build** asynchronously. Click cards between pool and deck, or drag them anywhere to arrange your own piles. Basic lands are added as real cards. Leave notes and submit.
 Already opened a pool somewhere else? **Import pool** (under Open pool) takes a sealed pool pasted from MTG Arena or MTGO, or an MTGO `.dek` file. If the paste includes a deck (a deck plus a sideboard), your deck starts out built that way.
@@ -24,7 +24,7 @@ npm run build
 npm start          # serves API + built client on $PORT (default 3001)
 ```
 
-Environment variables: `PORT`, `DB_PATH` (default `data/sealed.db`), `SET_CODE` (the one set pools are opened from, default `trk`).
+Environment variables: `PORT`, `DB_PATH` (default `data/sealed.db`), `SET_CODE` (the set selected by default on the New Pool page, default `trk`).
 If your server reaches the internet through an HTTP proxy, also set `NODE_USE_ENV_PROXY=1` so Node's `fetch` uses it.
 
 ```bash
@@ -44,7 +44,7 @@ Settings (all have defaults in the Dockerfile):
 |---|---|---|
 | `PORT` | `8080` | Port to listen on (most hosts set this for you) |
 | `DB_PATH` | `/data/sealed.db` | Where the database lives; keep it on the volume |
-| `SET_CODE` | `trk` | Set to open pools from |
+| `SET_CODE` | `trk` | Default set on the New Pool page (any listed set can still be picked) |
 | `CF_ACCESS_TEAM_DOMAIN` | (none) | Turns on sign-in through Cloudflare Access, together with `CF_ACCESS_AUD` |
 | `CF_ACCESS_AUD` | (none) | The Access application's AUD tag |
 | `ADMIN_EMAILS` | (none) | Comma-separated emails of site owners, who can delete any pool or all pools (needs sign-in on) |
@@ -130,6 +130,6 @@ Keep the app on a single machine: SQLite lives on one volume and can't be shared
 
 **No peeking:** `/api/pools/:id/results` only answers callers whose own deck in that pool is submitted. A submitted deck is locked; reopening it removes it from the comparison until it's resubmitted.
 
-**Collation.** If `server/collations/<set>.txt` exists for the configured set, packs follow it exactly. It uses Draftmancer's custom card list format: weighted pack layouts, slots that pick a sheet by weight, and sheets of specific printings (`Name (set) collector_number`). Those printings are fetched from Scryfall and cached. TRK ships with `server/collations/trk.txt` (play boosters, primary art only, including the 1-in-25 Stardates pack). To change the odds or the card lists, edit that file and restart the server. Without a collation file the server falls back to an approximate play booster: 1 rare/mythic, 3 uncommons, 7 commons, a wildcard, a foil and a common land.
+**Collation.** If `server/collations/<set>.txt` exists for the chosen set, packs follow it exactly. It uses Draftmancer's custom card list format: weighted pack layouts, slots that pick a sheet by weight, and sheets of specific printings (`Name (set) collector_number`). Those printings are fetched from Scryfall and cached. TRK ships with `server/collations/trk.txt` (play boosters, primary art only, including the 1-in-25 Stardates pack). To change the odds or the card lists, edit that file and restart the server. Without a collation file the server falls back to an approximate booster built from Scryfall data: a play booster (1 rare/mythic, 3 uncommons, 7 commons, a wildcard, a foil and a common land) for sets from Murders at Karlov Manor on, a draft booster (1 rare/mythic, 3 uncommons, 10 commons) for older ones. To get exact packs for another set, drop its Draftmancer collation into `server/collations/<set code>.txt` and restart.
 
 Card data and images © Wizards of the Coast, served via Scryfall. Not affiliated with Wizards of the Coast.

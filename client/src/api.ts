@@ -1,4 +1,4 @@
-import type { Basics, Deck, Layout, PoolListItem, PoolWithDecks, SetInfo } from '../../shared/types.ts';
+import type { Basics, BoosterType, Deck, Layout, PoolListItem, PoolWithDecks, SetInfo } from '../../shared/types.ts';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -37,13 +37,16 @@ export interface Me {
   isAdmin?: boolean;
 }
 
+export type OpenableSet = SetInfo & { boosterType: BoosterType };
+
 export const api = {
   /** Who's signed in (if sign-in is on), attaching decks this browser holds; returns all their decks. */
   syncMe: (identities: { deckId: string; token: string }[]) => call<Me>('POST', '/me/sync', { identities }),
   setDisplayName: (displayName: string) => call<Me>('PUT', '/me', { displayName }),
-  config: () => call<{ set: SetInfo; boosterType: 'play' }>('GET', '/config'),
+  /** The default set and every set pools can be opened from (newest first). */
+  config: () => call<{ set: OpenableSet; sets: OpenableSet[] }>('GET', '/config'),
   pools: () => call<PoolListItem[]>('GET', '/pools'),
-  createPool: (b: { packCount: number; createdBy: string }) => call<{ id: string }>('POST', '/pools', b),
+  createPool: (b: { packCount: number; createdBy: string; setCode?: string }) => call<{ id: string }>('POST', '/pools', b),
   /** Import a pool pasted from MTG Arena / MTGO; the importer's deck is created (and pre-built if a deck was included). */
   importPool: (b: { text: string; createdBy: string }) =>
     call<{ id: string; deck: { deckId: string; token: string; playerName: string }; cardCount: number; deckBuilt: boolean }>('POST', '/pools/import', b),

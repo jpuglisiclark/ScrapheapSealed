@@ -1,15 +1,26 @@
 import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { api } from '../api.ts';
+import { api, type OpenableSet } from '../api.ts';
 import { getLastName, setIdentity, setLastName } from '../identity.ts';
-import type { SetInfo } from '../../../shared/types.ts';
 import { NameField } from '../components/NameField.tsx';
 import { useMe } from '../me.tsx';
 import { ImportDialog } from '../components/ImportDialog.tsx';
 
+/** Sets grouped by release year, newest first. */
+function byYear(sets: OpenableSet[]): [string, OpenableSet[]][] {
+  const groups = new Map<string, OpenableSet[]>();
+  for (const s of [...sets].sort((a, b) => (b.releasedAt || '').localeCompare(a.releasedAt || ''))) {
+    const y = s.releasedAt?.slice(0, 4) || 'Other';
+    groups.set(y, [...(groups.get(y) ?? []), s]);
+  }
+  return [...groups];
+}
+
 function NewPool() {
   const nav = useNavigate();
-  const [set, setSet] = useState<SetInfo | null>(null);
+  const [sets, setSets] = useState<OpenableSet[]>([]);
+  const [setCode, setSetCode] = useState('');
+  const set = sets.find((s) => s.code === setCode) ?? null;
   const { me, rememberName } = useMe();
   const [importing, setImporting] = useState(false);
   const [name, setName] = useState(me?.displayName || getLastName());
@@ -18,7 +29,13 @@ function NewPool() {
   const [error, setError] = useState('');
 
   useEffect(() => {
-    api.config().then((c) => setSet(c.set)).catch((e) => setError(e.message));
+    api
+      .config()
+      .then((c) => {
+        setSets(c.sets.some((s) => s.code === c.set.code) ? c.sets : [c.set, ...c.sets]);
+        setSetCode(c.set.code);
+      })
+      .catch((e) => setError(e.message));
   }, []);
 
   async function create(e: React.FormEvent) {
@@ -29,7 +46,7 @@ function NewPool() {
       const n = name.trim();
       setLastName(n);
       rememberName(n);
-      const { id } = await api.createPool({ packCount, createdBy: n });
+      const { id } = await api.createPool({ packCount, createdBy: n, setCode });
       setIdentity(id, await api.join(id, n));
       nav(`/p/${id}/build`);
     } catch (err: any) {
@@ -41,15 +58,28 @@ function NewPool() {
   return (
     <>
     <form className="panel create-form" onSubmit={create}>
-      <p className="set-line">
-        {set ? (
-          <>
-            <b>{set.name}</b> <span className="muted">({set.code.toUpperCase()}) · Play Boosters</span>
-          </>
-        ) : (
-          <span className="muted">Loading set…</span>
-        )}
-      </p>
+      {set ? (
+        <label className="set-pick">
+          <span>
+            Set <span className="muted">· {set.boosterType === 'draft' ? 'Draft Boosters' : 'Play Boosters'}</span>
+          </span>
+          <select value={setCode} onChange={(e) => setSetCode(e.target.value)}>
+            {byYear(sets).map(([year, list]) => (
+              <optgroup key={year} label={year}>
+                {list.map((s) => (
+                  <option key={s.code} value={s.code}>
+                    {s.name} ({s.code.toUpperCase()})
+                  </option>
+                ))}
+              </optgroup>
+            ))}
+          </select>
+        </label>
+      ) : (
+        <p className="set-line">
+          <span className="muted">Loading sets…</span>
+        </p>
+      )}
       <div className="row">
         <NameField value={name} onChange={setName} className="grow" />
         <label className="packs">

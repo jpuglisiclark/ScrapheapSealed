@@ -27,13 +27,15 @@ describe('API', () => {
     const { app, fetches } = setup();
     const config = (await request(app).get('/api/config').expect(200)).body;
     expect(config.set.code).toBe('tst');
-    // Set and booster type are fixed by the server; whatever the client sends is ignored.
-    const created = await request(app).post('/api/pools').send({ setCode: 'xyz', boosterType: 'draft', createdBy: 'Ann', packCount: 6 }).expect(201);
+    expect(config.sets.map((x: any) => [x.code, x.boosterType])).toEqual([['tst', 'draft']]); // released before 2024: draft boosters
+    // Unknown sets are refused; the booster type comes from the set, not the request.
+    await request(app).post('/api/pools').send({ setCode: 'xyz', createdBy: 'Ann' }).expect(400);
+    const created = await request(app).post('/api/pools').send({ setCode: 'tst', boosterType: 'play', createdBy: 'Ann', packCount: 6 }).expect(201);
     const poolId = created.body.id;
 
     const pool = (await request(app).get(`/api/pools/${poolId}`).expect(200)).body;
     expect(pool.cards).toHaveLength(84);
-    expect(pool.boosterType).toBe('play');
+    expect(pool.boosterType).toBe('draft');
     expect(pool.basicLands.W.name).toBe('Plains');
     expect(pool.decks).toEqual([]);
 
@@ -149,5 +151,36 @@ describe('API', () => {
     // Opening a pool needs card data, so that still fails, with a clear error rather than hanging.
     const r = await request(app).post('/api/pools').send({ createdBy: 'A' });
     expect(r.status).toBeGreaterThanOrEqual(500);
+  });
+
+  it('opens pools from any listed set, defaulting to the configured one', async () => {
+    const sets = [
+      { code: 'new', name: 'New Set', releasedAt: '2025-06-01', setType: 'expansion', iconSvg: '' },
+      { code: 'old', name: 'Old Set', releasedAt: '2019-01-01', setType: 'expansion', iconSvg: '' },
+    ];
+    const asked: string[] = [];
+    const app = createApp({
+      db: openDb(':memory:'),
+      setCode: 'new',
+      cards: {
+        fetchSets: async () => sets,
+        fetchSetCards: async (code) => {
+          asked.push(code);
+          return fakeSet();
+        },
+        fetchBasics: async () => ({}),
+        fetchCards: async () => ({}),
+      },
+    });
+    const config = (await request(app).get('/api/config')).body;
+    expect(config.set.code).toBe('new');
+    expect(config.sets.map((x: any) => `${x.code}:${x.boosterType}`)).toEqual(['new:play', 'old:draft']);
+    const a = (await request(app).post('/api/pools').send({ createdBy: 'A' }).expect(201)).body.id;
+    const b = (await request(app).post('/api/pools').send({ createdBy: 'A', setCode: 'old' }).expect(201)).body.id;
+    const pa = (await request(app).get(`/api/pools/${a}`)).body;
+    const pb = (await request(app).get(`/api/pools/${b}`)).body;
+    expect([pa.setName, pa.boosterType]).toEqual(['New Set', 'play']);
+    expect([pb.setName, pb.boosterType]).toEqual(['Old Set', 'draft']);
+    expect(asked).toEqual(['new', 'old']);
   });
 });

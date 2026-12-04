@@ -85,7 +85,7 @@ export default function Join() {
         <p className="eyebrow">{pool.setName} sealed pool · {pool.createdBy} invited you</p>
         <h1>{poolTitle(pool)}</h1>
         <p className="muted">
-          {pool.boosterType === 'imported' ? 'Imported pool' : `${pool.packCount} play boosters`} · {pool.cards.length} cards
+          {pool.boosterType === 'imported' ? 'Imported pool' : `${pool.packCount} ${pool.boosterType} boosters`} · {pool.cards.length} cards
           {pool.decks.length > 0 && ` · ${pool.decks.map((d) => d.playerName).join(', ')} building`}
         </p>
         <NameField value={name} onChange={setName} autoFocus />

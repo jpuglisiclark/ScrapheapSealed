@@ -114,6 +114,8 @@ section { margin-bottom: 1.5rem; }
 /* ---------- home ---------- */
 .home { max-width: 760px; }
 .set-line { margin: 0; font-size: 1.05rem; }
+.set-pick { display: flex; flex-direction: column; align-items: stretch; text-align: left; }
+.set-pick select { width: 100%; }
 .create-form .grow { flex: 1; }
 .past-pools { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 0.75rem; }
 .past-pool { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
