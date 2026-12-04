@@ -36,7 +36,8 @@ export interface PoolCard extends CardTemplate {
   pack: number;
 }
 
-export type BoosterType = 'play' | 'draft';
+/** How a pool was made: opened from booster packs, or imported from MTG Arena/MTGO. */
+export type BoosterType = 'play' | 'draft' | 'imported';
 
 export interface SetInfo {
   code: string;

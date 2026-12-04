@@ -44,6 +44,9 @@ export const api = {
   config: () => call<{ set: SetInfo; boosterType: 'play' }>('GET', '/config'),
   pools: () => call<PoolListItem[]>('GET', '/pools'),
   createPool: (b: { packCount: number; createdBy: string }) => call<{ id: string }>('POST', '/pools', b),
+  /** Import a pool pasted from MTG Arena / MTGO; the importer's deck is created (and pre-built if a deck was included). */
+  importPool: (b: { text: string; createdBy: string }) =>
+    call<{ id: string; deck: { deckId: string; token: string; playerName: string }; cardCount: number; deckBuilt: boolean }>('POST', '/pools/import', b),
   pool: (id: string) => call<PoolWithDecks>('GET', `/pools/${id}`),
   renamePool: (id: string, name: string, token: string) => call<PoolWithDecks>('PUT', `/pools/${id}`, { name }, token),
   join: (poolId: string, playerName: string) =>

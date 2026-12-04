@@ -128,3 +128,29 @@ export async function fetchCards(refs: { set: string; collectorNumber: string }[
   }
   return out;
 }
+
+/**
+ * Cards by name (as exported by MTG Arena / MTGO), optionally limited to a set.
+ * Tries Scryfall's collection endpoint in batches, then an exact-name lookup for the
+ * rest (which also matches the front face of double-faced cards). Unknown names are
+ * simply missing from the result.
+ */
+export async function fetchCardsByName(ids: { name: string; set?: string }[]): Promise<CardTemplate[]> {
+  const out: CardTemplate[] = [];
+  const missing: { name: string; set?: string }[] = [];
+  for (let i = 0; i < ids.length; i += 75) {
+    const batch = ids.slice(i, i + 75);
+    const body = await get(`${API}/cards/collection`, { identifiers: batch.map((b) => (b.set ? { name: b.name, set: b.set } : { name: b.name })) });
+    out.push(...(body.data as any[]).map(normalizeCard));
+    for (const nf of (body.not_found ?? []) as any[]) missing.push({ name: nf.name, set: nf.set });
+  }
+  for (const m of missing.slice(0, 40)) {
+    try {
+      const params = new URLSearchParams({ exact: m.name, ...(m.set ? { set: m.set } : {}) });
+      out.push(normalizeCard(await get(`${API}/cards/named?${params}`)));
+    } catch (e: any) {
+      if (e.status !== 404) throw e; // a real outage, not just an unknown name
+    }
+  }
+  return out;
+}

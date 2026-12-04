@@ -5,6 +5,7 @@ Collaborative Magic: The Gathering sealed deck building.
 1. **Open** a sealed pool of Star Trek (TRK) play boosters (6 packs by default) and go straight into building.
 2. **Share** the pool link (the **Copy pool link** button in the builder). No accounts — each builder just enters a name.
 3. **Build** asynchronously. Click cards between pool and deck, or drag them anywhere to arrange your own piles. Basic lands are added as real cards. Leave notes and submit.
+Already opened a pool somewhere else? **Import pool** (under Open pool) takes a sealed pool pasted from MTG Arena or MTGO, or an MTGO `.dek` file. If the paste includes a deck (a deck plus a sideboard), your deck starts out built that way.
 4. **Compare.** The **Past Pools** tab on the home page lists every pool. Submitting unlocks everyone else's decks: archetypes, curves, color choices, a deck-overlap matrix, head-to-head diffs, and a card-by-card table of who played what (unanimous picks, split decisions, unique picks, benched rares).
 
 ## Run it

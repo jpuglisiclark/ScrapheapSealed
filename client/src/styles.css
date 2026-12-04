@@ -572,3 +572,15 @@ textarea { resize: vertical; }
 .btn.danger-solid { background: #d93b30; border-color: #d93b30; color: #ffffff; }
 .btn.danger-solid:hover:not(:disabled) { background: #b92e25; border-color: #b92e25; }
 .pool-list-title { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
+
+/* Import pool */
+.import-btn { width: 100%; }
+.import-modal { width: min(640px, 100%); }
+.import-text {
+  width: 100%; min-height: 16rem; resize: vertical; margin-bottom: 0.5rem;
+  font: 0.85rem/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.import-file { margin-bottom: 0.9rem; font-size: 0.85rem; }
+.link-like { display: inline; font-weight: 600; color: var(--accent); cursor: pointer; }
+.link-like input { display: none; }
+.import-error { margin-bottom: 0.8rem; white-space: pre-wrap; }

@@ -5,11 +5,13 @@ import { getLastName, setIdentity, setLastName } from '../identity.ts';
 import type { SetInfo } from '../../../shared/types.ts';
 import { NameField } from '../components/NameField.tsx';
 import { useMe } from '../me.tsx';
+import { ImportDialog } from '../components/ImportDialog.tsx';
 
 function NewPool() {
   const nav = useNavigate();
   const [set, setSet] = useState<SetInfo | null>(null);
   const { me, rememberName } = useMe();
+  const [importing, setImporting] = useState(false);
   const [name, setName] = useState(me?.displayName || getLastName());
   const [packCount, setPackCount] = useState(6);
   const [busy, setBusy] = useState(false);
@@ -37,6 +39,7 @@ function NewPool() {
   }
 
   return (
+    <>
     <form className="panel create-form" onSubmit={create}>
       <p className="set-line">
         {set ? (
@@ -58,7 +61,25 @@ function NewPool() {
       <button className="btn primary big" disabled={busy || !set || !name.trim()}>
         {busy ? 'Opening packs…' : 'Open pool'}
       </button>
+      <button type="button" className="btn big import-btn" onClick={() => setImporting(true)}>
+        Import pool
+      </button>
     </form>
+    {/* Outside the form above: the popup has its own form, and forms can't be nested. */}
+    {importing && (
+      <ImportDialog
+        nameMissing={!name.trim()}
+        onClose={() => setImporting(false)}
+        onImport={async (text) => {
+          const n = name.trim();
+          rememberName(n);
+          const r = await api.importPool({ text, createdBy: n });
+          setIdentity(r.id, r.deck);
+          nav(`/p/${r.id}/build`);
+        }}
+      />
+    )}
+    </>
   );
 }
 

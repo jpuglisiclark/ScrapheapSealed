@@ -5,10 +5,11 @@ import fs from 'node:fs';
 import type { DB } from './db.ts';
 import { generatePool } from '../shared/booster.ts';
 import { collationRefs, generateCollationPool, type Collation } from '../shared/collation.ts';
-import { COLORS, cleanPoolName, emptyBasics, type Basics, type BasicLands, type CardTemplate, type Deck, type DeckSummary, type Pool, type PoolListItem, type SetInfo } from '../shared/types.ts';
+import { COLORS, cleanPoolName, emptyBasics, type Basics, type BasicLands, type CardTemplate, type PoolCard, type Deck, type DeckSummary, type Pool, type PoolListItem, type SetInfo } from '../shared/types.ts';
 import { sanitizeLayout } from '../shared/layout.ts';
 import type { Authenticator } from './access.ts';
 import { applyName } from './users.ts';
+import { BASIC_LAND_NAMES, isBasicName, parsePoolImport, type ImportEntry } from '../shared/importPool.ts';
 
 export interface CardSource {
   fetchSets(): Promise<SetInfo[]>;
@@ -16,6 +17,8 @@ export interface CardSource {
   fetchBasics(code: string): Promise<BasicLands>;
   /** Exact printings, keyed "set:collector_number". */
   fetchCards(refs: { set: string; collectorNumber: string }[]): Promise<Record<string, CardTemplate>>;
+  /** Cards by name (for imported pools); names it doesn't know are left out. */
+  fetchCardsByName?(ids: { name: string; set?: string }[]): Promise<CardTemplate[]>;
 }
 
 export interface AppOptions {
@@ -336,6 +339,111 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
       // Whoever opens a pool joins it straight away, so the first deck is the creator's.
       if (!pool.creatorDeckId) db.prepare('UPDATE pools SET creator_deck_id = ? WHERE id = ?').run(deckId, pool.id);
       res.status(201).json({ deckId, token, playerName });
+    }),
+  );
+
+  /**
+   * Import a pool exported from MTG Arena or MTGO. The importer becomes its creator, and if
+   * the paste included a deck, their deck starts with it already built.
+   */
+  app.post(
+    '/api/pools/import',
+    wrap(async (req, res) => {
+      const email = userOf(req);
+      const playerName = email ? accountName(email) : cleanName(req.body?.createdBy, 'Your name');
+      const text = typeof req.body?.text === 'string' ? req.body.text : '';
+      if (text.length > 100_000) throw new HttpError(400, 'That’s too much text to be a pool.');
+      let parsed;
+      try {
+        parsed = parsePoolImport(text);
+      } catch (e: any) {
+        throw new HttpError(400, e.message);
+      }
+
+      // Basics are free in sealed: basics in the deck become basic land counts, others are dropped.
+      const basics = emptyBasics();
+      const keep = (entries: ImportEntry[], inDeck: boolean) =>
+        entries.filter((e) => {
+          if (!isBasicName(e.name)) return true;
+          const i = BASIC_LAND_NAMES.findIndex((b) => e.name.endsWith(b));
+          if (inDeck && i >= 0) basics[COLORS[i]] += e.count;
+          return false;
+        });
+      const deckEntries = keep(parsed.deck, true);
+      const sideEntries = keep(parsed.sideboard, false);
+      if (deckEntries.length + sideEntries.length === 0) throw new HttpError(400, 'No cards found besides basic lands.');
+
+      // Find each card: first in this site's saved card data (works even if Scryfall is down),
+      // then on Scryfall by name.
+      const norm = (n: string) => n.toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim();
+      const byName = new Map<string, CardTemplate>();
+      const byPrint = new Map<string, CardTemplate>();
+      const index = (c: CardTemplate, printKey?: string) => {
+        if (!byName.has(norm(c.name))) byName.set(norm(c.name), c);
+        const front = c.name.split(' // ')[0];
+        if (!byName.has(norm(front))) byName.set(norm(front), c);
+        if (printKey) byPrint.set(printKey, c);
+      };
+      const saved: any = collation ? db.prepare('SELECT data FROM set_cache WHERE code = ?').get(collationKey) : null;
+      let localSet = 0;
+      if (saved) for (const [key, c] of Object.entries(JSON.parse(saved.data) as Record<string, CardTemplate>)) index(c, key);
+      const all = [...deckEntries, ...sideEntries];
+      const find = (e: ImportEntry) => (e.set && e.collectorNumber ? byPrint.get(`${e.set}:${e.collectorNumber}`) : undefined) ?? byName.get(norm(e.name));
+      localSet = all.filter((e) => find(e)).length;
+      const unknown = [...new Map(all.filter((e) => !find(e)).map((e) => [norm(e.name), { name: e.name, set: e.set }])).values()];
+      if (unknown.length) {
+        let found: CardTemplate[] = [];
+        try {
+          found = (await cards.fetchCardsByName?.(unknown)) ?? [];
+        } catch (e: any) {
+          throw new HttpError(503, `Couldn’t look up ${unknown.length} card${unknown.length === 1 ? '' : 's'} on Scryfall right now (${e.message}). Please try again later.`);
+        }
+        for (const c of found) index(c);
+      }
+      const missing = [...new Set(all.filter((e) => !find(e)).map((e) => e.name))];
+      if (missing.length) throw new HttpError(400, `Couldn’t find ${missing.length === 1 ? 'this card' : 'these cards'}: ${missing.join(', ')}`);
+
+      // Build the pool: deck cards first, then the sideboard.
+      const cardsOut: PoolCard[] = [];
+      const main: string[] = [];
+      const add = (entries: ImportEntry[], inDeck: boolean) => {
+        for (const e of entries)
+          for (let k = 0; k < e.count; k++) {
+            const uid = `i-${cardsOut.length}`;
+            cardsOut.push({ ...find(e)!, uid, foil: false, pack: 0 });
+            if (inDeck) main.push(uid);
+          }
+      };
+      add(deckEntries, parsed.hasDeck);
+      add(sideEntries, false);
+
+      // All cards from this site's set: call it that set; otherwise just "Imported".
+      const set = localSet === all.length ? await currentSet() : { code: 'imp', name: 'Imported' };
+      let basicLands: BasicLands = {};
+      try {
+        basicLands = await cached(`basics:${setCode}`, () => cards.fetchBasics(setCode));
+      } catch {
+        /* basics then show as plain text cards */
+      }
+
+      const poolId = id();
+      const deckId = id();
+      const token = id(24);
+      const t = now();
+      db.exec('BEGIN');
+      try {
+        db.prepare(
+          'INSERT INTO pools (id, set_code, set_name, booster_type, pack_count, created_by, created_at, cards, basic_lands, creator_deck_id, name) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        ).run(poolId, set.code, set.name, 'imported', 0, playerName, t, JSON.stringify(cardsOut), JSON.stringify(basicLands), deckId, parsed.name ? cleanPoolName(parsed.name) || null : null);
+        db.prepare(
+          'INSERT INTO decks (id, pool_id, player_name, token, user_email, main, basics, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        ).run(deckId, poolId, playerName, token, email, JSON.stringify(main), JSON.stringify(parsed.hasDeck ? basics : emptyBasics()), '', t, t);
+        db.exec('COMMIT');
+      } catch (e) {
+        db.exec('ROLLBACK');
+        throw e;
+      }
+      res.status(201).json({ id: poolId, deck: { deckId, token, playerName }, cardCount: cardsOut.length, deckBuilt: parsed.hasDeck && main.length > 0 });
     }),
   );
 
