@@ -144,3 +144,6 @@ export function possessive(owner: string): string {
   const o = owner.trim();
   return /s$/i.test(o) ? `${o}’` : `${o}’s`;
 }
+
+/** Link to share a pool: shows a preview card in Discord etc., then opens /p/<id>. */
+export const shareUrl = (origin: string, poolId: string) => `${origin}/s/${poolId}`;

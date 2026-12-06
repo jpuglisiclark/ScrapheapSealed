@@ -97,6 +97,14 @@ npm run rename-user -- someone@example.com "New Name"
 
 The new name applies to all of that player's decks and the pools they opened. (Naming someone who hasn't signed in yet means they skip the name screen.) Players see the change next time they refresh.
 
+**Link previews in Discord.** The "Copy pool link" and "Share pool" buttons give a link like `https://your-site/s/<pool id>`. That page shows a preview card (black, with the logo) in Discord and other chat apps, then sends people on to the pool, which still needs sign-in. Chat apps can't sign in, so let them through to `/s/` only:
+
+1. In Cloudflare Zero Trust go to **Access → Applications → Add an application → Self-hosted**.
+2. Name it e.g. `Sealed share previews`; domain `sealed.yourdomain.com`, path `s/`.
+3. Add a policy with action **Bypass**, include **Everyone**. Save.
+
+Cloudflare uses the more specific path, so `/s/…` skips the login and everything else keeps it. The share page only reveals the pool's title and set.
+
 ### Railway (connects to this GitHub repo, redeploys on every push)
 
 1. In Railway, create a **New Project → Deploy from GitHub repo** and pick this repo. Railway builds the `Dockerfile` automatically.

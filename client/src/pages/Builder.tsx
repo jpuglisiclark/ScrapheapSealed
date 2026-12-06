@@ -2,8 +2,8 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.ts';
 import { getIdentity, markOpened, notifyPoolsChanged } from '../identity.ts';
-import { COLORS, COLOR_NAMES, MAX_POOL_NAME, UNTITLED_POOL, cleanPoolName, possessive, poolTitle, type Color, type Layout, type PoolCard, type PoolWithDecks } from '../../../shared/types.ts';
-import { BASIC_NAMES, basicsCount, cardColors, curveBucket, exportDecklist, isCreature, isLand, totalPips } from '../../../shared/cards.ts';
+import { COLORS, COLOR_NAMES, MAX_POOL_NAME, UNTITLED_POOL, cleanPoolName, possessive, poolTitle, shareUrl, type Color, type Layout, type PoolCard, type PoolWithDecks } from '../../../shared/types.ts';
+import { BASIC_NAMES, basicsCount, cardColors, curveBucket, isCreature, isLand, totalPips } from '../../../shared/cards.ts';
 import { useRating } from '../components/RatingDialog.tsx';
 import {
   basicCard,
@@ -784,13 +784,8 @@ export default function Builder() {
     return false;
   }
 
-  const decklist = exportDecklist(
-    [...mainCards].sort((a, b) => a.cmc - b.cmc || a.name.localeCompare(b.name)),
-    basics,
-    sideCards,
-  );
   const saveLabel = { saved: 'All changes saved', pending: 'Unsaved changes…', saving: 'Saving…', error: 'Save failed — retrying on next change' }[save];
-  const poolUrl = `${location.origin}/p/${poolId}`;
+  const poolUrl = shareUrl(location.origin, poolId);
   const nb = box && normBox(box);
 
   return (
@@ -852,7 +847,7 @@ export default function Builder() {
           <span className="muted">
             building as <b>{meta.playerName}</b>
           </span>
-          <CopyButton text={poolUrl} label="Copy pool link" className="btn" beforeCopy={() => ensureNamed('share it')} />
+          <CopyButton text={poolUrl} label="Copy pool link" className="btn" />
           <label className="size-slider">
             Card size
             <input type="range" min={MIN_CARD_W} max={MAX_CARD_W} step={4} value={cardW} onChange={(e) => changeCardSize(Number(e.target.value))} />
@@ -860,7 +855,6 @@ export default function Builder() {
         </div>
         <div className="bar-right">
           <span className={`save-state ${save}`}>{locked ? 'Submitted' : saveLabel}</span>
-          <CopyButton text={decklist} label="Copy decklist" />
           {locked ? (
             <>
               <button className="btn" onClick={() => setSubmitted(false)}>Edit</button>

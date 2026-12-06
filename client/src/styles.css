@@ -477,6 +477,7 @@ textarea { resize: vertical; }
 .deck-info { display: flex; flex-direction: column; gap: 0.6rem; }
 .deck-info header h3 { margin: 0 0 0.15rem; font-size: 1.1rem; }
 .deck-info p { margin: 0; }
+.deck-info .copy-decklist { align-self: flex-start; }
 .deck-row .deck-view { container-type: inline-size; }
 /* Cards grow to fill the row: room for 7 piles (6 mana values + lands), between 96px and 150px wide */
 .deck-row .deck-view .columns { --card-w: clamp(96px, calc((100cqw - 6 * 12px - 8px) / 7), 150px); gap: 12px; align-items: flex-start; }

@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api.ts';
 import { getIdentity, notifyPoolsChanged } from '../identity.ts';
-import { COLORS, COLOR_NAMES, poolTitle, type Color, type Deck, type Pool, type PoolWithDecks } from '../../../shared/types.ts';
+import { COLORS, COLOR_NAMES, poolTitle, shareUrl, type Color, type Deck, type Pool, type PoolWithDecks } from '../../../shared/types.ts';
 import { basicCard, groupBasics } from '../../../shared/layout.ts';
 import { comparePool, type DeckAnalysis } from '../../../shared/analytics.ts';
-import { CURVE_LABELS, curveBucket, isLand } from '../../../shared/cards.ts';
+import { CURVE_LABELS, curveBucket, exportDecklist, isLand } from '../../../shared/cards.ts';
 import { CardTile } from '../components/Card.tsx';
 import { ColorDots } from '../components/Mana.tsx';
 import { Curve, CurveLegend } from '../components/Curve.tsx';
@@ -67,7 +67,13 @@ function ColorBars({ title, counts, n }: { title: string; counts: { color: Color
   );
 }
 
-function DeckInfo({ a, isMe, curveMax }: { a: DeckAnalysis; isMe: boolean; curveMax: number }) {
+function DeckInfo({ a, pool, isMe, curveMax }: { a: DeckAnalysis; pool: Pool; isMe: boolean; curveMax: number }) {
+  const inMain = new Set(a.deck.main);
+  const decklist = exportDecklist(
+    [...a.cards].sort((x, y) => x.cmc - y.cmc || x.name.localeCompare(y.name)),
+    a.deck.basics,
+    pool.cards.filter((c) => !inMain.has(c.uid)),
+  );
   return (
     <div className="deck-info">
       <header>
@@ -79,6 +85,7 @@ function DeckInfo({ a, isMe, curveMax }: { a: DeckAnalysis; isMe: boolean; curve
           <ColorDots colors={a.mainColors} splash={a.splashColors} /> {a.archetype}
         </div>
       </header>
+      <CopyButton text={decklist} label="Copy decklist" className="btn small copy-decklist" />
       <Curve curve={a.curve} creatures={a.creatureCurve} max={curveMax} height={56} />
       <dl className="stats compact">
         <div><dt>Creatures</dt><dd>{a.creatures}</dd></div>
@@ -223,7 +230,7 @@ export function ResultsPanel({ poolId, title, isCreator, deckCount, onDeleted }:
           )}
         </div>
         <div className="results-actions">
-          <CopyButton text={`${location.origin}/p/${poolId}`} label="Share pool" />
+          <CopyButton text={shareUrl(location.origin, poolId)} label="Share pool" />
           <button type="button" className="btn primary" onClick={editMyDeck} disabled={reopening}>
             {reopening ? 'Opening…' : 'Edit my deck'}
           </button>
@@ -258,7 +265,7 @@ export function ResultsPanel({ poolId, title, isCreator, deckCount, onDeleted }:
         <div className="deck-rows">
           {ordered.map((a) => (
             <article key={a.deck.id} className="deck-row panel">
-              <DeckInfo a={a} isMe={a.deck.id === me.deckId} curveMax={curveMax} />
+              <DeckInfo a={a} pool={pool} isMe={a.deck.id === me.deckId} curveMax={curveMax} />
               <DeckView a={a} pool={pool} />
             </article>
           ))}

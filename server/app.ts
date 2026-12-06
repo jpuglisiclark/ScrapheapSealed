@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import type { DB } from './db.ts';
 import { generatePool } from '../shared/booster.ts';
 import { collationRefs, generateCollationPool, type Collation } from '../shared/collation.ts';
-import { COLORS, cleanPoolName, emptyBasics, type Basics, type BasicLands, type BoosterType, type CardTemplate, type PoolCard, type Deck, type DeckSummary, type Pool, type PoolListItem, type SetInfo } from '../shared/types.ts';
+import { COLORS, cleanPoolName, emptyBasics, type Basics, type BasicLands, type BoosterType, type CardTemplate, type PoolCard, type Deck, type DeckSummary, type Pool, type PoolListItem, type SetInfo, poolTitle } from '../shared/types.ts';
 import { sanitizeLayout } from '../shared/layout.ts';
 import type { Authenticator } from './access.ts';
 import { applyName } from './users.ts';
@@ -617,6 +617,42 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
       });
     }),
   );
+
+  // Share links: /s/<pool id>. Chat apps (Discord, …) read this page's preview tags and image,
+  // and people are sent on to the pool. Leave /s/ open to everyone in Cloudflare Access (see README)
+  // so the preview works; the pool itself stays behind sign-in.
+  const previewImage = fs.readFileSync(new URL('./share-preview.png', import.meta.url));
+  app.get('/s/preview.png', (_req, res) => {
+    res.set('Cache-Control', 'public, max-age=86400').type('png').send(previewImage);
+  });
+  app.get('/s/:id', (req, res) => {
+    const id = req.params.id;
+    const row = db.prepare('SELECT name, created_by, set_name FROM pools WHERE id = ?').get(id) as
+      | { name: string | null; created_by: string; set_name: string }
+      | undefined;
+    const origin = `${req.get('x-forwarded-proto')?.split(',')[0] ?? req.protocol}://${req.get('host')}`;
+    const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const title = esc(row ? poolTitle({ createdBy: row.created_by, name: row.name }) : 'Scrapheap Sealed');
+    const desc = esc(row ? `${row.set_name} sealed pool · build your deck on Scrapheap Sealed` : 'Build sealed decks together');
+    const target = `/p/${encodeURIComponent(id)}`;
+    res.set('Cache-Control', 'no-store').type('html').send(`<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<title>${title}</title>
+<meta property="og:site_name" content="Scrapheap Sealed">
+<meta property="og:title" content="${title}">
+<meta property="og:description" content="${desc}">
+<meta property="og:url" content="${esc(origin + req.originalUrl)}">
+<meta property="og:image" content="${esc(origin)}/s/preview.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#000000">
+<meta http-equiv="refresh" content="0; url=${esc(target)}">
+<style>body{background:#000;color:#fff;font-family:system-ui,sans-serif}a{color:#fff}</style>
+</head><body><p>Opening <a href="${esc(target)}">${title}</a>…</p>
+<script>location.replace(${JSON.stringify(target).replace(/</g, '\\u003c')})</script></body></html>`);
+  });
 
   app.use('/api', (_req, res) => res.status(404).json({ error: 'Not found' }));
 

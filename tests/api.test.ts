@@ -183,4 +183,16 @@ describe('API', () => {
     expect([pb.setName, pb.boosterType]).toEqual(['Old Set', 'draft']);
     expect(asked).toEqual(['new', 'old']);
   });
+
+  it('serves share links with a preview card that send people on to the pool', async () => {
+    const { app } = setup();
+    const { id } = (await request(app).post('/api/pools').send({ createdBy: 'Jess' }).expect(201)).body;
+    const page = await request(app).get(`/s/${id}`).set('Host', 'sealed.example.com').set('X-Forwarded-Proto', 'https').expect(200);
+    expect(page.text.match(/og:title" content="([^"]*)"/)?.[1]).toBe('Jess’ Untitled Pool');
+    expect(page.text).toContain('content="https://sealed.example.com/s/preview.png"');
+    expect(page.text).toContain(`url=/p/${id}`);
+    const img = await request(app).get('/s/preview.png').expect(200);
+    expect(img.headers['content-type']).toBe('image/png');
+    expect((await request(app).get('/s/nope').expect(200)).text).toContain('Scrapheap Sealed');
+  });
 });
