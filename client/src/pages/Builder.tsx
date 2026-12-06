@@ -26,6 +26,8 @@ import {
 import { CardTile } from '../components/Card.tsx';
 import { ColorDots } from '../components/Mana.tsx';
 import { Curve, CurveLegend } from '../components/Curve.tsx';
+import { TypesDialog } from '../components/TypesDialog.tsx';
+import { parseSearch, SearchError } from '../../../shared/search.ts';
 import { CopyButton } from './Lobby.tsx';
 import { useConfirm } from '../components/ConfirmDialog.tsx';
 import { RaresDialog } from '../components/RaresDialog.tsx';
@@ -355,6 +357,7 @@ export default function Builder() {
   const nameInputRef = useRef<HTMLInputElement>(null);
   const nav = useNavigate();
   const [showRares, setShowRares] = useState(false);
+  const [showTypes, setShowTypes] = useState(false);
   layoutRef.current = layout;
 
   useEffect(() => {
@@ -430,6 +433,15 @@ export default function Builder() {
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
+  // The search (Scryfall syntax) hides non-matching cards in the deck and the sideboard.
+  const searched = useMemo(() => {
+    try {
+      return { match: parseSearch(search), error: '' };
+    } catch (e) {
+      return { match: null, error: e instanceof SearchError ? e.message : 'Couldn’t read that search' };
+    }
+  }, [search]);
+
   if (!me) return <Navigate to={`/p/${poolId}`} replace />;
   if (error) return <main className="page"><div className="error">{error}</div></main>;
   if (!pool || !meta || !layout) return <main className="page"><p className="muted">Loading your pool…</p></main>;
@@ -455,14 +467,17 @@ export default function Builder() {
   const pipTotals = totalPips(mainCards);
   const pipSum = COLORS.reduce((s, c) => s + pipTotals[c], 0);
 
-  const q = search.trim().toLowerCase();
+  const matches = searched.match;
+  const shownInDeck = (u: string) => !matches || matches(getCard(u));
   const shownInSide = (u: string) => {
     const c = getCard(u);
-    if (q && !`${c.name} ${c.typeLine} ${c.oracleText}`.toLowerCase().includes(q)) return false;
+    if (matches && !matches(c)) return false;
     return filter.size === 0 || cardColors(c).every((col) => filter.has(col));
   };
+  const deckPiles = matches ? layout.deck.map((col) => col.filter(shownInDeck)) : layout.deck;
   const sidePiles = layout.side.map((col) => col.filter(shownInSide));
   const hiddenCount = sideCards.length - sidePiles.flat().length;
+  const matchCount = matches ? deckPiles.flat().length + layout.side.flat().filter((u) => matches(getCard(u))).length : 0;
   const inDeck = new Set(deckUids);
 
   /**
@@ -707,7 +722,7 @@ export default function Builder() {
   const GAP = 16; // keep in sync with .columns gap in styles.css
   const fit = (areaW: number) => Math.max(1, Math.floor((areaW - 4 + GAP) / (cardW + GAP)));
   const slotCount = (piles: number, areaW: number) => Math.max(piles, fit(areaW));
-  const deckSlots = Array.from({ length: slotCount(layout.deck.length, deckAreaW) }, (_, i) => layout.deck[i] ?? []);
+  const deckSlots = Array.from({ length: slotCount(layout.deck.length, deckAreaW) }, (_, i) => deckPiles[i] ?? []);
   const sideSlots = Array.from({ length: slotCount(layout.side.length, sideAreaW) }, (_, i) => sidePiles[i] ?? []);
 
   async function setSubmitted(submitted: boolean) {
@@ -792,6 +807,7 @@ export default function Builder() {
     <main className={`builder ${dragging ? 'is-dragging' : ''}`} style={{ '--card-w': `${cardW}px` } as React.CSSProperties}>
       {dialog}
       {ratingDialog}
+      {showTypes && <TypesDialog deck={layout.deck.flat().map(getCard)} pool={pool.cards} onClose={() => setShowTypes(false)} />}
       {showRares && (
         <RaresDialog
           cards={pool.cards}
@@ -848,6 +864,27 @@ export default function Builder() {
             building as <b>{meta.playerName}</b>
           </span>
           <CopyButton text={poolUrl} label="Copy pool link" className="btn" />
+          <div className="card-search">
+            <input
+              type="search"
+              placeholder="Search cards (e.g. o:draw t:elf)"
+              aria-label="Search cards"
+              title="Card names, or Scryfall syntax: name: o: t: c: mv: pow: tou: r: is: … with -, or and ( )"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.stopPropagation();
+                  setSearch('');
+                }
+              }}
+            />
+            {search.trim() && (
+              <span className={`small ${searched.error ? 'search-error' : 'muted'}`}>
+                {searched.error || `${matchCount} ${matchCount === 1 ? 'match' : 'matches'}`}
+              </span>
+            )}
+          </div>
           <label className="size-slider">
             Card size
             <input type="range" min={MIN_CARD_W} max={MAX_CARD_W} step={4} value={cardW} onChange={(e) => changeCardSize(Number(e.target.value))} />
@@ -958,7 +995,6 @@ export default function Builder() {
                     </button>
                   )}
                 </div>
-                <input type="search" placeholder="Search name, type, text" value={search} onChange={(e) => setSearch(e.target.value)} />
                 {!locked && (
                   <SortSelect
                     label="Sort sideboard"
@@ -972,9 +1008,9 @@ export default function Builder() {
                 )}
               </div>
             </div>
-            {(filter.size > 0 || q) && (
+            {filter.size > 0 && (
               <p className="muted small filter-note">
-                {filter.size > 0 && `Showing cards castable with ${[...filter].map((c) => COLOR_NAMES[c]).join(' + ')} (plus colorless and lands) · `}
+                {`Showing cards castable with ${[...filter].map((c) => COLOR_NAMES[c]).join(' + ')} (plus colorless and lands) · `}
                 {hiddenCount} hidden
               </p>
             )}
@@ -999,6 +1035,9 @@ export default function Builder() {
               <div><dt>Other spells</dt><dd>{spells.length - creatures}</dd></div>
               <div><dt>Avg. mana value</dt><dd>{avgCmc.toFixed(2)}</dd></div>
             </dl>
+            <button type="button" className="btn small types-btn" onClick={() => setShowTypes(true)}>
+              Detailed Card Types
+            </button>
           </section>
 
           <section className="panel">

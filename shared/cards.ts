@@ -136,3 +136,31 @@ export function archetypeName(main: Color[], splash: Color[]): string {
   if (splash.length) name += ` splash ${sortColors(splash).join('')}`;
   return name;
 }
+
+const CARD_TYPES = ['Creature', 'Instant', 'Sorcery', 'Artifact', 'Enchantment', 'Planeswalker', 'Battle', 'Land', 'Kindred'];
+
+/**
+ * How many cards of each card type (a card with two types counts for both) and of each creature
+ * type, most common first. Only the front face of double-faced cards is counted.
+ */
+export function typeBreakdown(cards: { typeLine: string }[]) {
+  const types = new Map<string, number>();
+  const creatureTypes = new Map<string, number>();
+  let legendary = 0;
+  for (const c of cards) {
+    const front = c.typeLine.split(' // ')[0];
+    const [left, right = ''] = front.split(/\s+—\s+|\s+-\s+/);
+    const words = left.split(/\s+/);
+    for (const t of CARD_TYPES) if (words.includes(t) || (t === 'Kindred' && words.includes('Tribal'))) types.set(t, (types.get(t) ?? 0) + 1);
+    if (words.includes('Legendary')) legendary++;
+    if (words.includes('Creature') || words.includes('Kindred') || words.includes('Tribal')) {
+      for (const sub of right.split(/\s+/).filter(Boolean)) creatureTypes.set(sub, (creatureTypes.get(sub) ?? 0) + 1);
+    }
+  }
+  const sorted = (m: Map<string, number>) => [...m].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+  return {
+    types: CARD_TYPES.filter((t) => types.has(t)).map((t) => [t, types.get(t)!] as [string, number]),
+    legendary,
+    creatureTypes: sorted(creatureTypes),
+  };
+}
