@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import type { DB } from './db.ts';
 import { generatePool } from '../shared/booster.ts';
 import { collationRefs, generateCollationPool, type Collation } from '../shared/collation.ts';
-import { COLORS, cleanPoolName, emptyBasics, type Basics, type BasicLands, type BoosterType, type CardTemplate, type PoolCard, type Deck, type DeckSummary, type Pool, type PoolListItem, type SetInfo, poolTitle } from '../shared/types.ts';
+import { COLORS, cleanPoolName, emptyBasics, type Basics, type BasicLands, type BoosterType, type CardTemplate, type PoolCard, type Deck, type DeckSummary, type Pool, type PoolListItem, type SetInfo, type SavedBuild, MAX_SAVED_BUILDS, MAX_BUILD_NAME, poolTitle } from '../shared/types.ts';
 import { sanitizeLayout } from '../shared/layout.ts';
 import type { Authenticator } from './access.ts';
 import { applyName } from './users.ts';
@@ -131,6 +131,7 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
     notes: r.notes,
     layout: r.layout ? JSON.parse(r.layout) : null,
     rating: r.rating ?? null,
+    builds: r.builds ? JSON.parse(r.builds) : [],
     submittedAt: r.submitted_at,
     updatedAt: r.updated_at,
   });
@@ -576,6 +577,25 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
         if (!Number.isInteger(r) || r < 1 || r > 10) throw new HttpError(400, 'Rating must be a whole number from 1 to 10');
         rating = r;
       }
+      // Saved builds can be changed even while the deck is submitted (they don't change the deck).
+      let builds = deck.builds ?? [];
+      if (body.builds !== undefined) {
+        if (!Array.isArray(body.builds)) throw new HttpError(400, 'builds must be a list');
+        if (body.builds.length > MAX_SAVED_BUILDS) throw new HttpError(400, `You can save up to ${MAX_SAVED_BUILDS} builds`);
+        builds = body.builds.map((b: any, i: number): SavedBuild => {
+          const layout = sanitizeLayout(b?.layout);
+          const name = typeof b?.name === 'string' ? b.name.replace(/\s+/g, ' ').trim().slice(0, MAX_BUILD_NAME) : '';
+          if (!layout || !name) throw new HttpError(400, 'Each saved build needs a name and a layout');
+          return {
+            id: typeof b.id === 'string' && /^[\w-]{1,32}$/.test(b.id) ? b.id : crypto.randomBytes(6).toString('base64url'),
+            name,
+            layout,
+            notes: typeof b.notes === 'string' ? b.notes.slice(0, 2000) : '',
+            savedAt: typeof b.savedAt === 'string' && !Number.isNaN(Date.parse(b.savedAt)) ? b.savedAt : now(),
+          };
+        });
+        if (new Set(builds.map((b) => b.id)).size !== builds.length) throw new HttpError(400, 'Duplicate build id');
+      }
       // Signed-in players keep their account name; it can't be changed per deck either.
       const playerName = body.playerName !== undefined && !userOf(req) ? cleanName(body.playerName) : deck.playerName;
       let submittedAt = deck.submittedAt;
@@ -586,10 +606,11 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
       }
       if (submit === false) submittedAt = null;
 
-      db.prepare('UPDATE decks SET main = ?, basics = ?, layout = ?, rating = ?, notes = ?, player_name = ?, submitted_at = ?, updated_at = ? WHERE id = ?').run(
+      db.prepare('UPDATE decks SET main = ?, basics = ?, layout = ?, builds = ?, rating = ?, notes = ?, player_name = ?, submitted_at = ?, updated_at = ? WHERE id = ?').run(
         JSON.stringify(main),
         JSON.stringify(basics),
         layout ? JSON.stringify(layout) : null,
+        JSON.stringify(builds),
         rating,
         notes,
         playerName,
@@ -613,7 +634,7 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
       if (!me.submitted_at) throw new HttpError(403, 'Submit your deck to unlock everyone else’s.');
       res.json({
         pool: { ...pool, decks: deckSummaries(pool.id) },
-        decks: rows.filter((r) => r.submitted_at).map(rowToDeck),
+        decks: rows.filter((r) => r.submitted_at).map(rowToDeck).map(({ builds: _b, ...d }) => d), // saved builds stay private
       });
     }),
   );

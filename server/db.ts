@@ -47,6 +47,7 @@ export function openDb(file: string): DB {
   addColumn(db, 'pools', 'basic_lands', "TEXT NOT NULL DEFAULT '{}'");
   addColumn(db, 'decks', 'layout', 'TEXT');
   addColumn(db, 'decks', 'rating', 'INTEGER');
+  addColumn(db, 'decks', 'builds', 'TEXT');
   addColumn(db, 'pools', 'name', 'TEXT');
   addColumn(db, 'pools', 'creator_deck_id', 'TEXT');
   // Signed-in players (Cloudflare Access): decks belong to an email.

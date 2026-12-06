@@ -301,6 +301,24 @@ body.selecting-cards .preview, body:has(.types-modal) .preview { display: none; 
 .filter-note { margin: -0.4rem 0 0.6rem; }
 .columns { display: flex; gap: 16px; overflow: auto; padding: 2px 2px 0.5rem; }
 .zone-actions { display: flex; gap: 0.5rem; align-items: center; margin-left: auto; }
+.builds-menu { position: relative; }
+.builds-btn { display: inline-flex; align-items: center; gap: 0.3rem; max-width: 16rem; }
+.builds-btn b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.builds-btn.on { border-color: var(--accent); }
+.modified-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); flex: none; }
+.builds-pop { position: absolute; right: 0; top: calc(100% + 6px); z-index: 50; width: 320px; max-width: calc(100vw - 32px); padding: 0.75rem; box-shadow: 0 16px 40px rgb(0 0 0 / 0.5); }
+.builds-save { display: flex; gap: 0.4rem; }
+.builds-save input { flex: 1; min-width: 0; padding: 0.35rem 0.55rem; font-size: 0.9rem; }
+.builds-hint { margin: 0.4rem 0 0.5rem; }
+.builds-list { list-style: none; margin: 0; padding: 0; max-height: 320px; overflow: auto; border-top: 1px solid var(--border); }
+.builds-list li { display: flex; align-items: stretch; border-bottom: 1px solid var(--border); }
+.builds-list li.current { background: var(--accent-soft); }
+.build-load { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0.1rem; background: none; border: 0; color: var(--ink); text-align: left; padding: 0.45rem 0.4rem; cursor: pointer; font: inherit; }
+.build-load:hover:not(:disabled) { background: var(--surface-2); }
+.build-load:disabled { cursor: default; }
+.build-name { display: flex; gap: 0.4rem; align-items: center; font-weight: 600; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.build-delete { background: none; border: 0; color: var(--muted); font-size: 1.1rem; padding: 0 0.6rem; cursor: pointer; }
+.build-delete:hover { color: var(--danger); }
 .sort-select { width: auto; padding: 0.3rem 0.5rem; font-size: 0.85rem; }
 .card-search { display: flex; align-items: center; gap: 0.5rem; }
 .card-search input { width: 12rem; padding: 0.35rem 0.6rem; font-size: 0.85rem; }

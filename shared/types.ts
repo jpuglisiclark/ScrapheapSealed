@@ -113,9 +113,23 @@ export interface Deck {
   layout: Layout | null;
   /** The player's rating of the pool, 1–10, given when submitting. */
   rating: number | null;
+  /** Builds the player saved to switch between while building (only sent to the deck's owner). */
+  builds?: SavedBuild[];
   submittedAt: string | null;
   updatedAt: string;
 }
+
+/** A named snapshot of the builder: deck/sideboard piles and the notes. */
+export interface SavedBuild {
+  id: string;
+  name: string;
+  layout: Layout;
+  notes: string;
+  savedAt: string;
+}
+
+export const MAX_SAVED_BUILDS = 20;
+export const MAX_BUILD_NAME = 40;
 
 /** Stored in the browser so a player can come back to their deck. */
 export interface Identity {

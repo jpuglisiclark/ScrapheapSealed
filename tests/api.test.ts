@@ -195,4 +195,30 @@ describe('API', () => {
     expect(img.headers['content-type']).toBe('image/png');
     expect((await request(app).get('/s/nope').expect(200)).text).toContain('Scrapheap Sealed');
   });
+
+  it('keeps saved builds private to the deck owner, even after submitting', async () => {
+    const { app } = setup();
+    const { id } = (await request(app).post('/api/pools').send({ createdBy: 'Ann' }).expect(201)).body;
+    const ann = (await request(app).post(`/api/pools/${id}/decks`).send({ playerName: 'Ann' }).expect(201)).body;
+    const pool = (await request(app).get(`/api/pools/${id}`)).body;
+    const uids = pool.cards.map((c: any) => c.uid);
+    const put = (body: any) => request(app).put(`/api/decks/${ann.deckId}`).set('x-deck-token', ann.token).send(body);
+
+    const layout = { deck: [uids.slice(0, 40)], side: [uids.slice(40)] };
+    const saved = (await put({ builds: [{ name: '  Aggro   build ', layout, notes: 'go wide' }] }).expect(200)).body;
+    expect(saved.builds).toHaveLength(1);
+    expect(saved.builds[0]).toMatchObject({ name: 'Aggro build', notes: 'go wide', layout });
+    expect(saved.main).toEqual([]); // saving a build doesn't change the deck
+
+    await put({ builds: [{ name: '', layout }] }).expect(400);
+    await put({ builds: Array.from({ length: 21 }, (_, i) => ({ name: `B${i}`, layout })) }).expect(400);
+
+    await put({ main: uids.slice(0, 40), layout, submitted: true, rating: 5 }).expect(200);
+    const again = (await put({ builds: [...saved.builds, { name: 'Control', layout }] }).expect(200)).body;
+    expect(again.builds.map((b: any) => b.name)).toEqual(['Aggro build', 'Control']);
+    expect(again.builds[0].id).toBe(saved.builds[0].id);
+
+    const results = (await request(app).get(`/api/pools/${id}/results`).set('x-deck-token', ann.token).expect(200)).body;
+    expect(results.decks[0].builds).toBeUndefined();
+  });
 });

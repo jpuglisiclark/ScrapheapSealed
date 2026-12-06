@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api } from '../api.ts';
 import { getIdentity, markOpened, notifyPoolsChanged } from '../identity.ts';
-import { COLORS, COLOR_NAMES, MAX_POOL_NAME, UNTITLED_POOL, cleanPoolName, possessive, poolTitle, shareUrl, type Color, type Layout, type PoolCard, type PoolWithDecks } from '../../../shared/types.ts';
+import { COLORS, COLOR_NAMES, MAX_POOL_NAME, UNTITLED_POOL, cleanPoolName, possessive, poolTitle, shareUrl, type Color, type Layout, type PoolCard, type PoolWithDecks, type SavedBuild } from '../../../shared/types.ts';
 import { BASIC_NAMES, basicsCount, cardColors, curveBucket, isCreature, isLand, totalPips } from '../../../shared/cards.ts';
 import { useRating } from '../components/RatingDialog.tsx';
 import {
@@ -27,6 +27,7 @@ import { CardTile } from '../components/Card.tsx';
 import { ColorDots } from '../components/Mana.tsx';
 import { Curve, CurveLegend } from '../components/Curve.tsx';
 import { TypesDialog } from '../components/TypesDialog.tsx';
+import { BuildsMenu } from '../components/BuildsMenu.tsx';
 import { parseSearch, SearchError } from '../../../shared/search.ts';
 import { CopyButton } from './Lobby.tsx';
 import { useConfirm } from '../components/ConfirmDialog.tsx';
@@ -282,6 +283,8 @@ function BasicCountInput({ value, disabled, label, onCommit }: { value: number; 
   );
 }
 
+const sameLayout = (a: Layout | null, b: Layout | null) => !!a && !!b && JSON.stringify(a) === JSON.stringify(b);
+
 type FilterKey = Color | 'C' | 'L';
 const FILTER_KEYS: FilterKey[] = [...COLORS, 'C', 'L'];
 const FILTER_LABELS: Record<FilterKey, string> = { ...COLOR_NAMES, C: 'Colorless', L: 'Lands' };
@@ -325,6 +328,9 @@ export default function Builder() {
   const [pool, setPool] = useState<PoolWithDecks | null>(null);
   const [meta, setMeta] = useState<DeckMeta | null>(null);
   const [layout, setLayout] = useState<Layout | null>(null);
+  const [builds, setBuilds] = useState<SavedBuild[]>([]);
+  // The saved build last loaded or saved (remembered per deck in this browser).
+  const [currentBuildId, setCurrentBuildIdState] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [save, setSave] = useState<SaveState>('saved');
   const [sideMode, setSideMode] = useState<SortMode>('color');
@@ -380,7 +386,15 @@ export default function Builder() {
         setNameDraft(p.name ?? '');
         markOpened(poolId);
         setMeta({ playerName: d.playerName, notes: d.notes, submittedAt: d.submittedAt, rating: d.rating });
-        setLayout(reconcileLayout(p, d.main, d.basics, d.layout));
+        const l = reconcileLayout(p, d.main, d.basics, d.layout);
+        setLayout(l);
+        const saved = d.builds ?? [];
+        setBuilds(saved);
+        let remembered: string | null = null;
+        try {
+          remembered = localStorage.getItem(`st:build:${d.id}`);
+        } catch {}
+        setCurrentBuildIdState(saved.find((b) => b.id === remembered)?.id ?? saved.find((b) => sameLayout(b.layout, l))?.id ?? null);
         // First time this player opens their pool: a deck nobody has arranged or added to yet.
         if (!raresSeen(d.id) && !d.layout && d.main.length === 0 && !d.submittedAt) setShowRares(true);
       })
@@ -389,6 +403,14 @@ export default function Builder() {
 
   const byUid = useMemo(() => new Map(pool?.cards.map((c) => [c.uid, c])), [pool]);
   const getCard = useMemo(() => (u: string) => (isBasicId(u) && pool ? basicCard(pool, u) : byUid.get(u)!), [pool, byUid]);
+
+  const setCurrentBuildId = (id: string | null) => {
+    setCurrentBuildIdState(id);
+    try {
+      if (id) localStorage.setItem(`st:build:${me!.deckId}`, id);
+      else localStorage.removeItem(`st:build:${me!.deckId}`);
+    } catch {}
+  };
 
   // The change waiting for the autosave timer, if any. Sent straight away if the page is
   // closed, reloaded or left before the timer fires, so a last-second change isn't lost.
@@ -809,6 +831,49 @@ export default function Builder() {
     }
   }
   /** The creator has to name the pool before sharing it or submitting. */
+  // ---- saved builds ---------------------------------------------------------
+  const currentBuild = builds.find((b) => b.id === currentBuildId) ?? null;
+  const buildModified = !!currentBuild && !sameLayout(currentBuild.layout, layout);
+  async function storeBuilds(next: SavedBuild[]) {
+    const d = await api.saveDeck(me!.deckId, me!.token, { builds: next });
+    setBuilds(d.builds ?? next);
+    return d.builds ?? next;
+  }
+  async function saveBuild(name: string) {
+    const existing = builds.find((b) => b.name.toLowerCase() === name.toLowerCase());
+    const snap = { name, layout: layout!, notes: meta!.notes, savedAt: new Date().toISOString() };
+    const next = existing ? builds.map((b) => (b.id === existing.id ? { ...b, ...snap } : b)) : [...builds, { id: Math.random().toString(36).slice(2, 12), ...snap }];
+    const stored = await storeBuilds(next);
+    setCurrentBuildId((existing ? stored.find((b) => b.id === existing.id) : stored[stored.length - 1])?.id ?? null);
+  }
+  async function loadBuild(b: SavedBuild) {
+    const unsaved = deckUids.length > 0 && !builds.some((x) => sameLayout(x.layout, layout));
+    if (unsaved || buildModified) {
+      const ok = await confirmInApp({
+        title: `Switch to “${b.name}”?`,
+        message: currentBuild
+          ? `Your changes to “${currentBuild.name}” haven’t been saved to it. Save the build first to keep them.`
+          : 'Your current deck isn’t saved as a build. Save it first to keep it.',
+        confirmLabel: 'Switch anyway',
+      });
+      if (!ok) return;
+    }
+    setLayout(reconcileLayout(pool!, mainFromLayout(b.layout), basicsFromLayout(b.layout), b.layout));
+    setMeta({ ...meta!, notes: b.notes });
+    setSelected(new Set());
+    setCurrentBuildId(b.id);
+  }
+  async function deleteBuild(b: SavedBuild) {
+    const ok = await confirmInApp({ title: `Delete “${b.name}”?`, message: 'This saved build will be deleted. Your current deck won’t change.', confirmLabel: 'Delete build', danger: true });
+    if (!ok) return;
+    try {
+      await storeBuilds(builds.filter((x) => x.id !== b.id));
+      if (currentBuildId === b.id) setCurrentBuildId(null);
+    } catch (e: any) {
+      await confirmInApp({ title: 'Couldn’t delete the build', message: e.message, alertOnly: true });
+    }
+  }
+
   async function ensureNamed(action: string): Promise<boolean> {
     if (!isCreator) return true;
     if (await saveName()) return true;
@@ -960,8 +1025,19 @@ export default function Builder() {
                 {spells.length} spells · {nonbasicLands + basicTotal} lands
                 {selected.size > 0 && ` · ${selected.size} selected`}
               </span>
+              <div className="zone-actions">
+                <BuildsMenu
+                  builds={builds}
+                  current={currentBuild}
+                  modified={buildModified}
+                  canLoad={!locked}
+                  cardCount={(b) => b.layout.deck.flat().length}
+                  onSave={saveBuild}
+                  onLoad={loadBuild}
+                  onDelete={deleteBuild}
+                />
               {!locked && deckUids.length > 0 && (
-                <div className="zone-actions">
+                <>
                   <SortSelect
                     label="Sort deck"
                     current={deckMode}
@@ -974,8 +1050,9 @@ export default function Builder() {
                   <button className="btn small" type="button" onClick={clearDeck}>
                     Clear
                   </button>
-                </div>
+                </>
               )}
+              </div>
             </div>
             <div className={`columns ${layout.deck.length > fit(deckAreaW) ? '' : 'no-x-scroll'}`} data-row="deck" ref={deckAreaRef} onPointerDown={onAreaPointerDown}>
               {deckSlots.map((col, i) => (

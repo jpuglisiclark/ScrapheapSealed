@@ -1,4 +1,4 @@
-import type { Basics, BoosterType, Deck, Layout, PoolListItem, PoolWithDecks, SetInfo } from '../../shared/types.ts';
+import type { Basics, BoosterType, Deck, Layout, PoolListItem, PoolWithDecks, SavedBuild, SetInfo } from '../../shared/types.ts';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -24,6 +24,7 @@ export interface DeckUpdate {
   rating?: number;
   playerName?: string;
   submitted?: boolean;
+  builds?: SavedBuild[];
 }
 
 export interface Me {
