@@ -1010,7 +1010,7 @@ export default function Builder() {
 
       {locked && (
         <div className="callout">
-          Your deck is submitted and visible to others who’ve submitted. Choosing Edit hides it from the comparison until you submit again.
+          Your deck is submitted and visible to others who’ve submitted. If you choose Edit, this version stays in the results until you submit again.
         </div>
       )}
 

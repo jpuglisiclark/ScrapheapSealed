@@ -221,4 +221,34 @@ describe('API', () => {
     const results = (await request(app).get(`/api/pools/${id}/results`).set('x-deck-token', ann.token).expect(200)).body;
     expect(results.decks[0].builds).toBeUndefined();
   });
+
+  it('keeps the last submitted version in the results while a player edits again', async () => {
+    const { app } = setup();
+    const { id } = (await request(app).post('/api/pools').send({ createdBy: 'Ann' }).expect(201)).body;
+    const ann = (await request(app).post(`/api/pools/${id}/decks`).send({ playerName: 'Ann' }).expect(201)).body;
+    const bob = (await request(app).post(`/api/pools/${id}/decks`).send({ playerName: 'Bob' }).expect(201)).body;
+    const uids = (await request(app).get(`/api/pools/${id}`)).body.cards.map((c: any) => c.uid);
+    const put = (who: any, body: any) => request(app).put(`/api/decks/${who.deckId}`).set('x-deck-token', who.token).send(body);
+    const results = (who: any) => request(app).get(`/api/pools/${id}/results`).set('x-deck-token', who.token);
+
+    await put(ann, { main: uids.slice(0, 40), notes: 'v1', submitted: true, rating: 6 }).expect(200);
+    await put(bob, { main: uids.slice(40, 80), submitted: true, rating: 4 }).expect(200);
+
+    // Ann reopens and changes her deck: Bob still sees her submitted version.
+    await put(ann, { submitted: false }).expect(200);
+    await put(ann, { main: uids.slice(1, 41), notes: 'v2 draft' }).expect(200);
+    let seen = (await results(bob).expect(200)).body.decks.find((d: any) => d.id === ann.deckId);
+    expect(seen.main).toEqual(uids.slice(0, 40));
+    expect(seen.notes).toBe('v1');
+    expect(seen.submittedAt).not.toBeNull();
+    // ...and Ann can still see the results while editing.
+    await results(ann).expect(200);
+    const list = (await request(app).get('/api/pools')).body.find((p: any) => p.id === id);
+    expect(list.players.map((p: any) => [p.playerName, p.submitted, p.inResults])).toEqual([['Ann', false, true], ['Bob', true, true]]);
+
+    // Submitting again replaces it.
+    await put(ann, { submitted: true, rating: 7 }).expect(200);
+    seen = (await results(bob).expect(200)).body.decks.find((d: any) => d.id === ann.deckId);
+    expect([seen.main, seen.notes, seen.rating]).toEqual([uids.slice(1, 41), 'v2 draft', 7]);
+  });
 });

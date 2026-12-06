@@ -51,7 +51,10 @@ export interface DeckSummary {
   id: string;
   playerName: string;
   mainCount: number;
+  /** Set while the deck is submitted; cleared while the player edits it again. */
   submittedAt: string | null;
+  /** Has been submitted at least once, so (the last submitted version) shows in the results. */
+  inResults: boolean;
   updatedAt: string;
 }
 
@@ -97,7 +100,7 @@ export interface PoolListItem {
   setName: string;
   createdBy: string;
   createdAt: string;
-  players: { deckId: string; playerName: string; submitted: boolean }[];
+  players: { deckId: string; playerName: string; submitted: boolean; inResults: boolean }[];
   /** The creator's deck (only its owner can rename or delete the pool). */
   creatorDeckId: string | null;
 }

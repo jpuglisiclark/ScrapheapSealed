@@ -33,7 +33,7 @@ function listPools(all: PoolListItem[]): MyPool[] {
         mine: !!mine,
         mySubmitted: !!mine?.submitted,
         isCreator: !!me && p.creatorDeckId === me.deckId,
-        submitted: p.players.filter((x) => x.submitted).length,
+        submitted: p.players.filter((x) => x.inResults).length,
       };
     })
     .sort((a, b) => b.pool.createdAt.localeCompare(a.pool.createdAt));
@@ -152,7 +152,7 @@ export default function Pools() {
                     <span className="pool-item-main">
                       <span className="pool-item-title">{p.title}</span>
                       <span className="pool-item-sub">
-                        {p.pool.players.map((x) => x.playerName).join(', ')} · {timeLabel(p.pool.createdAt)}
+                        {p.pool.players.filter((x) => x.inResults).map((x) => x.playerName).join(', ') || p.pool.createdBy} · {timeLabel(p.pool.createdAt)}
                       </span>
                     </span>
                     <span className="pool-item-side">
@@ -161,8 +161,8 @@ export default function Pools() {
                       ) : !p.mine ? (
                         <span className="pill ghost" title="You’re not in this pool">Join</span>
                       ) : (
-                        <span title={`${p.submitted} of ${p.pool.players.length} decks submitted`}>
-                          <b>{p.submitted}</b>/{p.pool.players.length}
+                        <span title={`${p.submitted} ${p.submitted === 1 ? 'deck' : 'decks'} submitted`}>
+                          <b>{p.submitted}</b>
                         </span>
                       )}
                     </span>

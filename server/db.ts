@@ -48,6 +48,10 @@ export function openDb(file: string): DB {
   addColumn(db, 'decks', 'layout', 'TEXT');
   addColumn(db, 'decks', 'rating', 'INTEGER');
   addColumn(db, 'decks', 'builds', 'TEXT');
+  // The deck as last submitted: what the results show, even while the player edits it again.
+  addColumn(db, 'decks', 'published', 'TEXT');
+  db.exec(`UPDATE decks SET published = json_object('main', json(main), 'basics', json(basics), 'layout', json(layout), 'notes', notes, 'rating', rating, 'submittedAt', submitted_at)
+           WHERE submitted_at IS NOT NULL AND published IS NULL`);
   addColumn(db, 'pools', 'name', 'TEXT');
   addColumn(db, 'pools', 'creator_deck_id', 'TEXT');
   // Signed-in players (Cloudflare Access): decks belong to an email.

@@ -160,6 +160,7 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
       playerName: r.player_name,
       mainCount: JSON.parse(r.main).length,
       submittedAt: r.submitted_at,
+      inResults: !!r.published,
       updatedAt: r.updated_at,
     }));
   }
@@ -308,7 +309,7 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
     '/api/pools',
     wrap((_req, res) => {
       const pools = db.prepare('SELECT id, name, set_code, set_name, created_by, created_at, creator_deck_id FROM pools ORDER BY created_at DESC LIMIT 200').all() as any[];
-      const decks = db.prepare('SELECT id, pool_id, player_name, submitted_at FROM decks ORDER BY created_at').all() as any[];
+      const decks = db.prepare('SELECT id, pool_id, player_name, submitted_at, published IS NOT NULL AS in_results FROM decks ORDER BY created_at').all() as any[];
       const out: PoolListItem[] = pools.map((p) => ({
         id: p.id,
         name: p.name ?? null,
@@ -316,7 +317,7 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
         setName: p.set_name,
         createdBy: p.created_by,
         createdAt: p.created_at,
-        players: decks.filter((d) => d.pool_id === p.id).map((d) => ({ deckId: d.id, playerName: d.player_name, submitted: !!d.submitted_at })),
+        players: decks.filter((d) => d.pool_id === p.id).map((d) => ({ deckId: d.id, playerName: d.player_name, submitted: !!d.submitted_at, inResults: !!d.in_results })),
         creatorDeckId: p.creator_deck_id ?? null,
       }));
       res.json(out);
@@ -605,8 +606,13 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
         submittedAt = now();
       }
       if (submit === false) submittedAt = null;
+      // Submitting publishes this version to the results; editing again leaves the last one there.
+      const published =
+        submit === true
+          ? JSON.stringify({ main, basics, layout, notes, rating, submittedAt })
+          : row.published ?? null;
 
-      db.prepare('UPDATE decks SET main = ?, basics = ?, layout = ?, builds = ?, rating = ?, notes = ?, player_name = ?, submitted_at = ?, updated_at = ? WHERE id = ?').run(
+      db.prepare('UPDATE decks SET main = ?, basics = ?, layout = ?, builds = ?, rating = ?, notes = ?, player_name = ?, submitted_at = ?, published = ?, updated_at = ? WHERE id = ?').run(
         JSON.stringify(main),
         JSON.stringify(basics),
         layout ? JSON.stringify(layout) : null,
@@ -615,6 +621,7 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
         notes,
         playerName,
         submittedAt,
+        published,
         now(),
         deck.id,
       );
@@ -631,10 +638,16 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
       const email = userOf(req);
       const me = (email && rows.find((r) => r.user_email === email)) || rows.find((r) => owns(req, r));
       if (!me) throw new HttpError(403, 'Build and submit a deck for this pool to see results.');
-      if (!me.submitted_at) throw new HttpError(403, 'Submit your deck to unlock everyone else’s.');
+      if (!me.published) throw new HttpError(403, 'Submit your deck to unlock everyone else’s.');
+      // Each player's last submitted version (even if they're editing it again); saved builds stay private.
+      const asSubmitted = (r: any): Deck => {
+        const { builds: _b, ...d } = rowToDeck(r);
+        const p = JSON.parse(r.published);
+        return { ...d, main: p.main, basics: p.basics, layout: p.layout ?? null, notes: p.notes ?? '', rating: p.rating ?? null, submittedAt: p.submittedAt };
+      };
       res.json({
         pool: { ...pool, decks: deckSummaries(pool.id) },
-        decks: rows.filter((r) => r.submitted_at).map(rowToDeck).map(({ builds: _b, ...d }) => d), // saved builds stay private
+        decks: rows.filter((r) => r.published).map(asSubmitted),
       });
     }),
   );

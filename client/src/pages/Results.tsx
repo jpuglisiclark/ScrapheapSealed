@@ -133,12 +133,7 @@ export function ResultsPanel({ poolId, title, isCreator, deckCount, onDeleted }:
   /** Reopen my submitted deck for editing and go to the builder. */
   async function editMyDeck() {
     if (!me) return;
-    const ok = await confirmInApp({
-      title: 'Edit your deck?',
-      message: 'Your deck will be hidden from the comparison until you submit it again.',
-      confirmLabel: 'Edit deck',
-    });
-    if (!ok) return;
+    // The submitted version stays in the results until the deck is submitted again.
     setReopening(true);
     try {
       await api.saveDeck(me.deckId, me.token, { submitted: false });
@@ -212,7 +207,6 @@ export function ResultsPanel({ poolId, title, isCreator, deckCount, onDeleted }:
   // Put me first so my deck is easy to find.
   const ordered = [...cmp.analyses].sort((x, y) => Number(y.deck.id === me.deckId) - Number(x.deck.id === me.deckId));
   const curveMax = Math.max(...cmp.analyses.flatMap((a) => a.curve));
-  const pending = pool.decks.filter((d) => !d.submittedAt);
   const ratings = cmp.analyses.map((x) => x.deck.rating).filter((r): r is number => r !== null);
   const avgRating = ratings.length ? ratings.reduce((t, r) => t + r, 0) / ratings.length : 0;
 
@@ -223,11 +217,6 @@ export function ResultsPanel({ poolId, title, isCreator, deckCount, onDeleted }:
         <div>
           <p className="eyebrow results-pool">{poolTitle(pool)}</p>
           <h1>How everyone built this pool</h1>
-          {pending.length > 0 && (
-            <p className="muted">
-              Still building: {pending.map((d) => d.playerName).join(', ')}. Refresh later to see their decks.
-            </p>
-          )}
         </div>
         <div className="results-actions">
           <CopyButton text={shareUrl(location.origin, poolId)} label="Share pool" />
