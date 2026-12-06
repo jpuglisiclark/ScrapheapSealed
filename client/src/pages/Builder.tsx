@@ -282,7 +282,19 @@ function BasicCountInput({ value, disabled, label, onCommit }: { value: number; 
   );
 }
 
-/** A "Sort by…" menu that re-sorts every time an option is picked (even the same one again). */
+type FilterKey = Color | 'C' | 'L';
+const FILTER_KEYS: FilterKey[] = [...COLORS, 'C', 'L'];
+const FILTER_LABELS: Record<FilterKey, string> = { ...COLOR_NAMES, C: 'Colorless', L: 'Lands' };
+
+/** A simple land symbol (two hills) for the land filter. */
+function LandIcon() {
+  return (
+    <svg className="land-icon" viewBox="0 0 20 16" aria-hidden>
+      <path d="M0 16 L7 4 L10.5 9 L13.5 5 L20 16 Z" />
+    </svg>
+  );
+}
+
 /** Shows the current sort; picking any option (even the current one) re-sorts. */
 function SortSelect({ label, current, options, onSort }: { label: string; current: SortMode; options: [SortMode, string][]; onSort: (m: SortMode) => void }) {
   const currentLabel = options.find(([v]) => v === current)?.[1] ?? '…';
@@ -319,7 +331,7 @@ export default function Builder() {
   const [deckMode, setDeckMode] = useState<SortMode>('cmc');
   const [cardW, setCardW] = useState(() => readNumber('st:cardW', (v) => v >= MIN_CARD_W && v <= MAX_CARD_W, MIN_CARD_W));
   const [split, setSplit] = useState(() => readNumber('st:split', (v) => v >= 0.1 && v <= 0.9, DEFAULT_SPLIT));
-  const [filter, setFilter] = useState<Set<Color>>(new Set());
+  const [filter, setFilter] = useState<Set<FilterKey>>(new Set());
   const [search, setSearch] = useState('');
   const [dragging, setDragging] = useState<string[] | null>(null);
   const [hint, setHint] = useState<DropHint | null>(null);
@@ -468,16 +480,22 @@ export default function Builder() {
   const pipSum = COLORS.reduce((s, c) => s + pipTotals[c], 0);
 
   const matches = searched.match;
-  const shownInDeck = (u: string) => !matches || matches(getCard(u));
-  const shownInSide = (u: string) => {
-    const c = getCard(u);
-    if (matches && !matches(c)) return false;
-    return filter.size === 0 || cardColors(c).every((col) => filter.has(col));
+  // The color filter: lands only under the land toggle, colorless spells only under the
+  // diamond, colored spells when all their colors are selected.
+  const inFilter = (c: PoolCard) => {
+    if (filter.size === 0) return true;
+    if (isLand(c)) return filter.has('L');
+    const cols = cardColors(c);
+    return cols.length === 0 ? filter.has('C') : cols.every((col) => filter.has(col));
   };
-  const deckPiles = matches ? layout.deck.map((col) => col.filter(shownInDeck)) : layout.deck;
-  const sidePiles = layout.side.map((col) => col.filter(shownInSide));
-  const hiddenCount = sideCards.length - sidePiles.flat().length;
-  const matchCount = matches ? deckPiles.flat().length + layout.side.flat().filter((u) => matches(getCard(u))).length : 0;
+  const shown = (u: string) => {
+    const c = getCard(u);
+    return (!matches || matches(c)) && inFilter(c);
+  };
+  const filtering = !!matches || filter.size > 0;
+  const deckPiles = filtering ? layout.deck.map((col) => col.filter(shown)) : layout.deck;
+  const sidePiles = filtering ? layout.side.map((col) => col.filter(shown)) : layout.side;
+  const matchCount = filtering ? deckPiles.flat().length + sidePiles.flat().length : 0;
   const inDeck = new Set(deckUids);
 
   /**
@@ -867,7 +885,7 @@ export default function Builder() {
           <div className="card-search">
             <input
               type="search"
-              placeholder="Search cards (e.g. o:draw t:elf)"
+              placeholder="Search cards"
               aria-label="Search cards"
               title="Card names, or Scryfall syntax: name: o: t: c: mv: pow: tou: r: is: … with -, or and ( )"
               value={search}
@@ -879,9 +897,29 @@ export default function Builder() {
                 }
               }}
             />
+            <div className="color-filter" role="group" aria-label="Show only">
+              {FILTER_KEYS.map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  className={`pip-toggle ${filter.has(k) ? 'on' : ''}`}
+                  aria-pressed={filter.has(k)}
+                  aria-label={FILTER_LABELS[k]}
+                  title={FILTER_LABELS[k]}
+                  onClick={() => {
+                    const next = new Set(filter);
+                    if (next.has(k)) next.delete(k);
+                    else next.add(k);
+                    setFilter(next);
+                  }}
+                >
+                  {k === 'C' ? <span className="colorless-icon" /> : k === 'L' ? <LandIcon /> : <span className={`pip ${k}`} />}
+                </button>
+              ))}
+            </div>
             {search.trim() && (
-              <span className={`small ${searched.error ? 'search-error' : 'muted'}`}>
-                {searched.error || `${matchCount} ${matchCount === 1 ? 'match' : 'matches'}`}
+              <span className={`small ${search.trim() && searched.error ? 'search-error' : 'muted'}`}>
+                {(search.trim() && searched.error) || `${matchCount} ${matchCount === 1 ? 'match' : 'matches'}`}
               </span>
             )}
           </div>
@@ -971,30 +1009,6 @@ export default function Builder() {
                 Sideboard <span className="count">{sideCards.length}</span>
               </h2>
               <div className="filters">
-                <div className="color-filter" role="group" aria-label="Show cards castable with">
-                  {COLORS.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      className={`pip-toggle ${filter.has(c) ? 'on' : ''}`}
-                      aria-pressed={filter.has(c)}
-                      title={`${filter.has(c) ? 'Hide' : 'Show'} ${COLOR_NAMES[c]}`}
-                      onClick={() => {
-                        const next = new Set(filter);
-                        if (next.has(c)) next.delete(c);
-                        else next.add(c);
-                        setFilter(next);
-                      }}
-                    >
-                      <span className={`pip ${c}`} />
-                    </button>
-                  ))}
-                  {filter.size > 0 && (
-                    <button type="button" className="link" onClick={() => setFilter(new Set())}>
-                      all colors
-                    </button>
-                  )}
-                </div>
                 {!locked && (
                   <SortSelect
                     label="Sort sideboard"
@@ -1008,12 +1022,6 @@ export default function Builder() {
                 )}
               </div>
             </div>
-            {filter.size > 0 && (
-              <p className="muted small filter-note">
-                {`Showing cards castable with ${[...filter].map((c) => COLOR_NAMES[c]).join(' + ')} (plus colorless and lands) · `}
-                {hiddenCount} hidden
-              </p>
-            )}
             <div className={`columns ${layout.side.length > fit(sideAreaW) ? '' : 'no-x-scroll'}`} data-row="side" ref={sideAreaRef} onPointerDown={onAreaPointerDown}>
               {sideSlots.map((col, i) => (
                 <Fragment key={i}>

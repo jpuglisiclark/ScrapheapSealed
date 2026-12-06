@@ -244,6 +244,9 @@ button.card-tile { cursor: pointer; }
   margin-bottom: 1rem;
 }
 .bar-left, .bar-right { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.bar-left { flex: 1 1 0; min-width: min(100%, 420px); }
+.bar-right { flex: 0 0 auto; align-self: flex-start; }
+@media (max-width: 720px) { .bar-right { flex: 1 1 auto; align-self: auto; } }
 .save-state { font-size: 0.85rem; color: var(--muted); }
 .save-state.error { color: var(--danger); }
 .builder-body { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 1rem; align-items: start; }
@@ -291,12 +294,16 @@ body.selecting-cards .preview, body:has(.types-modal) .preview { display: none; 
 .pip-toggle { border: 1px solid transparent; background: none; border-radius: 8px; padding: 0.3rem; cursor: pointer; font-size: 1.15rem; line-height: 1; opacity: 0.4; }
 .pip-toggle.on { opacity: 1; border-color: var(--accent); background: var(--accent-soft); }
 .pip-toggle:hover { opacity: 1; }
+.pip-toggle { display: inline-grid; place-items: center; }
+.pip-toggle .pip, .colorless-icon, .land-icon { width: 0.95em; height: 0.95em; display: block; }
+.colorless-icon { background: var(--mana-C); transform: rotate(45deg) scale(0.8); border-radius: 2px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.25); }
+.land-icon { fill: #b9a98c; }
 .filter-note { margin: -0.4rem 0 0.6rem; }
 .columns { display: flex; gap: 16px; overflow: auto; padding: 2px 2px 0.5rem; }
 .zone-actions { display: flex; gap: 0.5rem; align-items: center; margin-left: auto; }
 .sort-select { width: auto; padding: 0.3rem 0.5rem; font-size: 0.85rem; }
 .card-search { display: flex; align-items: center; gap: 0.5rem; }
-.card-search input { width: 16rem; padding: 0.35rem 0.6rem; font-size: 0.85rem; }
+.card-search input { width: 12rem; padding: 0.35rem 0.6rem; font-size: 0.85rem; }
 .search-error { color: var(--danger, #f87171); }
 .types-btn { width: 100%; margin-top: 0.75rem; }
 .types-modal { width: min(560px, 100%); max-height: calc(100vh - 32px); display: flex; flex-direction: column; }
@@ -313,7 +320,7 @@ body.selecting-cards .preview, body:has(.types-modal) .preview { display: none; 
 .type-counts li.sub span { color: var(--muted); padding-left: 0.8rem; }
 @media (max-width: 560px) { .types-cols { grid-template-columns: 1fr; } }
 .size-slider { flex-direction: row; align-items: center; gap: 0.5rem; font-weight: 500; font-size: 0.85rem; color: var(--muted); }
-.size-slider input { width: 7rem; padding: 0; accent-color: var(--accent); }
+.size-slider input { width: 5rem; padding: 0; accent-color: var(--accent); }
 .column { flex: none; width: var(--card-w); }
 .column-head { font-size: 0.78rem; font-weight: 700; color: var(--ink-2); margin-bottom: 0.35rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .stack { display: flex; flex-direction: column; }
