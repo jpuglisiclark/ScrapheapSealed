@@ -349,6 +349,8 @@ export default function Builder() {
   const layoutRef = useRef<Layout | null>(null);
   const tableRef = useRef<HTMLDivElement>(null);
   const [tableH, setTableH] = useState<number | null>(null);
+  // Extra height the player added by dragging the bottom edge (the page scrolls to show it).
+  const [extraH, setExtraH] = useState(() => readNumber('st:tableExtra', (v) => v >= -2000 && v <= 4000, 0));
   // Size the deck/sideboard window to reach the bottom of the browser window exactly,
   // whatever sits above it (header, top bar, the "submitted" notice).
   useLayoutEffect(() => {
@@ -677,6 +679,39 @@ export default function Builder() {
     const up = () => {
       document.body.classList.remove('resizing-split');
       writeValue('st:split', last);
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+  }
+
+  /**
+   * The bottom edge: makes the whole window taller or shorter. The deck keeps its height,
+   * so the sideboard gets (or gives up) the difference.
+   */
+  function onBottomEdgePointerDown(e: React.PointerEvent) {
+    if (e.button !== 0 || !tableRef.current || !tableH) return;
+    e.preventDefault();
+    const startY = e.clientY;
+    const startTotal = tableRef.current.getBoundingClientRect().height;
+    const deckPx = (startTotal - 12) * split;
+    document.body.classList.add('resizing-split');
+    let lastExtra = extraH;
+    let lastSplit = split;
+    const move = (ev: PointerEvent) => {
+      const total = Math.max(420, deckPx + 12 + 220, startTotal + ev.clientY - startY); // sideboard keeps room for a row of cards
+      lastExtra = Math.round(total - tableH);
+      lastSplit = Math.max(0.1, Math.min(0.9, deckPx / (total - 12)));
+      setExtraH(lastExtra);
+      setSplit(lastSplit);
+    };
+    const up = () => {
+      document.body.classList.remove('resizing-split');
+      writeValue('st:tableExtra', lastExtra);
+      writeValue('st:split', lastSplit);
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
@@ -1015,7 +1050,8 @@ export default function Builder() {
       )}
 
       <div className="builder-body">
-        <div className="table" ref={tableRef} style={tableH && window.innerWidth > 980 ? { height: tableH } : undefined}>
+        <div className="table-wrap">
+        <div className="table" ref={tableRef} style={tableH && window.innerWidth > 980 ? { height: Math.max(420, tableH + extraH) } : undefined}>
           <section className="pane deck-pane" style={{ height: `calc((100% - 12px) * ${split})` }}>
             <div className="pane-head">
               <h2>
@@ -1108,6 +1144,27 @@ export default function Builder() {
               ))}
             </div>
           </section>
+        </div>
+          <div
+            className="bottom-edge"
+            role="separator"
+            aria-orientation="horizontal"
+            aria-label="Drag to make the sideboard taller or shorter without changing the deck. Double-click to reset."
+            title="Drag to make the sideboard taller · double-click to reset"
+            onPointerDown={onBottomEdgePointerDown}
+            onDoubleClick={() => {
+              if (!tableRef.current || !tableH) return;
+              const total = tableRef.current.getBoundingClientRect().height;
+              const fitted = Math.max(420, tableH);
+              const nextSplit = Math.max(0.1, Math.min(0.9, ((total - 12) * split) / (fitted - 12)));
+              setExtraH(0);
+              setSplit(nextSplit);
+              writeValue('st:tableExtra', 0);
+              writeValue('st:split', nextSplit);
+            }}
+          >
+            <span />
+          </div>
         </div>
 
         <aside className="sidebar">

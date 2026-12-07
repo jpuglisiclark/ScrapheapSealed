@@ -266,6 +266,11 @@ button.card-tile { cursor: pointer; }
 .divider { flex: none; height: 12px; display: grid; place-items: center; cursor: ns-resize; touch-action: none; border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); background: var(--surface-2); }
 .divider span { width: 56px; height: 4px; border-radius: 2px; background: var(--border); }
 .divider:hover span, body.resizing-split .divider span { background: var(--accent); }
+.table-wrap { min-width: 0; }
+.bottom-edge { position: relative; z-index: 2; height: 14px; margin-top: -7px; display: grid; place-items: center; cursor: ns-resize; touch-action: none; }
+.bottom-edge span { width: 56px; height: 5px; border-radius: 3px; background: var(--border); box-shadow: 0 0 0 2px var(--surface); }
+.bottom-edge:hover span, body.resizing-split .bottom-edge:hover span { background: var(--accent); }
+@media (max-width: 980px) { .bottom-edge { display: none; } }
 body.resizing-split, body.resizing-split * { cursor: ns-resize !important; user-select: none; }
 
 /* Piles are fixed slots; empty ones are invisible but still take cards */
