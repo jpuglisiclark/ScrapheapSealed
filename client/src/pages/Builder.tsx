@@ -1123,11 +1123,6 @@ export default function Builder() {
           Your deck is submitted and visible to others who’ve submitted. If you choose Edit, this version stays in the results until you submit again.
         </div>
       )}
-      {editing && meta.submittedAt && (
-        <div className="callout">
-          You’re editing your submitted deck. Everyone still sees the version you submitted until you resubmit.
-        </div>
-      )}
 
       <div className="builder-body">
         <div className="table-wrap">
