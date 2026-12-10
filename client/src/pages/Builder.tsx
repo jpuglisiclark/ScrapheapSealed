@@ -436,7 +436,7 @@ export default function Builder() {
     window.addEventListener('pagehide', flush);
     return () => {
       window.removeEventListener('pagehide', flush);
-      flush(); // leaving the builder inside the app (e.g. "← Pools")
+      flush(); // leaving the builder inside the app (e.g. via the top bar)
     };
   }, []);
 
@@ -1035,7 +1035,6 @@ export default function Builder() {
 
       <div className="builder-bar">
         <div className="bar-left">
-          <Link to="/pools" className="back">← Pools</Link>
           {isCreator ? (
             <label className="pool-name">
               <span>{possessive(pool.createdBy)}</span>
