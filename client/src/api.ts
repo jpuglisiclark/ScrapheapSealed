@@ -1,4 +1,4 @@
-import type { Basics, BoosterType, Deck, Layout, PoolListItem, PoolWithDecks, SavedBuild, SetInfo } from '../../shared/types.ts';
+import type { Basics, BoosterType, Deck, Layout, PoolListItem, PoolWithDecks, SavedBuild, SetInfo, DeckComment } from '../../shared/types.ts';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -69,5 +69,9 @@ export const api = {
   deletePool: (poolId: string, token?: string) => call<void>('DELETE', `/pools/${poolId}`, undefined, token),
   deleteAllPools: () => call<{ deleted: number }>('DELETE', '/pools'),
   results: (poolId: string, token: string) =>
-    call<{ pool: PoolWithDecks; decks: Deck[] }>('GET', `/pools/${poolId}/results`, undefined, token),
+    call<{ pool: PoolWithDecks; decks: Deck[]; comments: DeckComment[] }>('GET', `/pools/${poolId}/results`, undefined, token),
+  comments: (poolId: string, token: string) => call<DeckComment[]>('GET', `/pools/${poolId}/comments`, undefined, token),
+  addComment: (poolId: string, token: string, deckId: string, text: string) =>
+    call<DeckComment>('POST', `/pools/${poolId}/comments`, { deckId, text }, token),
+  deleteComment: (commentId: string, token: string) => call<void>('DELETE', `/comments/${commentId}`, undefined, token),
 };

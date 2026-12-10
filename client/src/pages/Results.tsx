@@ -2,13 +2,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { api, ApiError } from '../api.ts';
 import { getIdentity, notifyPoolsChanged } from '../identity.ts';
-import { COLORS, COLOR_NAMES, poolTitle, shareUrl, type Color, type Deck, type Pool, type PoolWithDecks } from '../../../shared/types.ts';
+import { COLORS, COLOR_NAMES, poolTitle, possessive, shareUrl, type Color, type Deck, type DeckComment, type Pool, type PoolWithDecks } from '../../../shared/types.ts';
 import { basicCard, groupBasics } from '../../../shared/layout.ts';
 import { comparePool, type DeckAnalysis } from '../../../shared/analytics.ts';
 import { CURVE_LABELS, curveBucket, exportDecklist, isLand } from '../../../shared/cards.ts';
 import { CardTile } from '../components/Card.tsx';
 import { ColorDots } from '../components/Mana.tsx';
-import { Curve, CurveLegend } from '../components/Curve.tsx';
+import { DeckComments } from '../components/DeckComments.tsx';
 import { useConfirm } from '../components/ConfirmDialog.tsx';
 import { CopyButton } from './Lobby.tsx';
 
@@ -67,7 +67,7 @@ function ColorBars({ title, counts, n }: { title: string; counts: { color: Color
   );
 }
 
-function DeckInfo({ a, pool, isMe, curveMax }: { a: DeckAnalysis; pool: Pool; isMe: boolean; curveMax: number }) {
+function DeckInfo({ a, pool, isMe, comments }: { a: DeckAnalysis; pool: Pool; isMe: boolean; comments: React.ReactNode }) {
   const inMain = new Set(a.deck.main);
   const decklist = exportDecklist(
     [...a.cards].sort((x, y) => x.cmc - y.cmc || x.name.localeCompare(y.name)),
@@ -86,7 +86,6 @@ function DeckInfo({ a, pool, isMe, curveMax }: { a: DeckAnalysis; pool: Pool; is
         </div>
       </header>
       <CopyButton text={decklist} label="Copy decklist" className="btn small copy-decklist" />
-      <Curve curve={a.curve} creatures={a.creatureCurve} max={curveMax} height={56} />
       <dl className="stats compact">
         <div><dt>Creatures</dt><dd>{a.creatures}</dd></div>
         <div><dt>Spells</dt><dd>{a.noncreatureSpells}</dd></div>
@@ -101,6 +100,7 @@ function DeckInfo({ a, pool, isMe, curveMax }: { a: DeckAnalysis; pool: Pool; is
       )}
       {a.deck.notes && <blockquote className="notes">{a.deck.notes}</blockquote>}
       {a.total !== 40 && <p className="small muted">{a.total}-card deck</p>}
+      {comments}
     </div>
   );
 }
@@ -125,6 +125,7 @@ export function ResultsPanel({ poolId, title, isCreator, deckCount, onDeleted }:
 }) {
   const me = getIdentity(poolId);
   const [data, setData] = useState<{ pool: PoolWithDecks; decks: Deck[] } | null>(null);
+  const [comments, setComments] = useState<DeckComment[]>([]);
   const [error, setError] = useState<{ status: number; message: string } | null>(null);
   const [dialog, confirmInApp] = useConfirm();
   const [reopening, setReopening] = useState(false);
@@ -148,7 +149,10 @@ export function ResultsPanel({ poolId, title, isCreator, deckCount, onDeleted }:
     if (!me) return;
     api
       .results(poolId, me.token)
-      .then(setData)
+      .then((d) => {
+        setData(d);
+        setComments(d.comments ?? []);
+      })
       .catch((e) => setError({ status: e instanceof ApiError ? e.status : 0, message: e.message }));
   }, [poolId]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -206,7 +210,6 @@ export function ResultsPanel({ poolId, title, isCreator, deckCount, onDeleted }:
   const n = cmp.analyses.length;
   // Put me first so my deck is easy to find.
   const ordered = [...cmp.analyses].sort((x, y) => Number(y.deck.id === me.deckId) - Number(x.deck.id === me.deckId));
-  const curveMax = Math.max(...cmp.analyses.flatMap((a) => a.curve));
   const ratings = cmp.analyses.map((x) => x.deck.rating).filter((r): r is number => r !== null);
   const avgRating = ratings.length ? ratings.reduce((t, r) => t + r, 0) / ratings.length : 0;
 
@@ -249,12 +252,31 @@ export function ResultsPanel({ poolId, title, isCreator, deckCount, onDeleted }:
       <section>
         <div className="section-head">
           <h2>The decks</h2>
-          <CurveLegend />
         </div>
         <div className="deck-rows">
           {ordered.map((a) => (
             <article key={a.deck.id} className="deck-row panel">
-              <DeckInfo a={a} pool={pool} isMe={a.deck.id === me.deckId} curveMax={curveMax} />
+              <DeckInfo
+                a={a}
+                pool={pool}
+                isMe={a.deck.id === me.deckId}
+                comments={
+                  <DeckComments
+                    comments={comments.filter((c) => c.deckId === a.deck.id)}
+                    myDeckId={me.deckId}
+                    deckOwner={a.deck.id === me.deckId ? 'your deck' : `${possessive(a.deck.playerName)} deck`}
+                    onPost={async (text) => {
+                      const c = await api.addComment(poolId, me.token, a.deck.id, text);
+                      setComments((cs) => [...cs, c]);
+                    }}
+                    onDelete={async (c) => {
+                      await api.deleteComment(c.id, me.token);
+                      setComments((cs) => cs.filter((x) => x.id !== c.id));
+                    }}
+                    onRefresh={() => api.comments(poolId, me.token).then(setComments).catch(() => {})}
+                  />
+                }
+              />
               <DeckView a={a} pool={pool} />
             </article>
           ))}

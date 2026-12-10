@@ -112,11 +112,10 @@ describe('layout', () => {
 
   it('titles pools with the creator\u2019s name', async () => {
     const { poolTitle } = await import('../shared/types.ts');
-    expect(poolTitle({ createdBy: 'John', name: 'Friday Night' })).toBe('John\u2019s Friday Night Pool');
+    expect(poolTitle({ createdBy: 'John', name: 'Friday Night' })).toBe('John\u2019s Friday Night');
+    expect(poolTitle({ createdBy: 'John', name: 'Friday Pool' })).toBe('John\u2019s Friday Pool');
     expect(poolTitle({ createdBy: 'James', name: null })).toBe('James\u2019 Untitled Pool');
     const { cleanPoolName } = await import('../shared/types.ts');
-    expect(cleanPoolName('  Friday Night pool ')).toBe('Friday Night');
-    expect(cleanPoolName('Whirlpool')).toBe('Whirlpool');
-    expect(cleanPoolName('Pool')).toBe('');
+    expect(cleanPoolName('  Friday   Night Pool ')).toBe('Friday Night Pool');
   });
 });

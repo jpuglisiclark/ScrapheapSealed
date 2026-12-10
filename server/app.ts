@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import type { DB } from './db.ts';
 import { generatePool } from '../shared/booster.ts';
 import { collationRefs, generateCollationPool, type Collation } from '../shared/collation.ts';
-import { COLORS, cleanPoolName, emptyBasics, type Basics, type BasicLands, type BoosterType, type CardTemplate, type PoolCard, type Deck, type DeckSummary, type Pool, type PoolListItem, type SetInfo, type SavedBuild, MAX_SAVED_BUILDS, MAX_BUILD_NAME, poolTitle } from '../shared/types.ts';
+import { COLORS, cleanPoolName, emptyBasics, type Basics, type BasicLands, type BoosterType, type CardTemplate, type PoolCard, type Deck, type DeckSummary, type Pool, type PoolListItem, type SetInfo, type SavedBuild, type DeckComment, MAX_COMMENT, MAX_SAVED_BUILDS, MAX_BUILD_NAME, poolTitle } from '../shared/types.ts';
 import { sanitizeLayout } from '../shared/layout.ts';
 import type { Authenticator } from './access.ts';
 import { applyName } from './users.ts';
@@ -635,10 +635,7 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
     wrap((req, res) => {
       const pool = loadPool(req.params.poolId);
       const rows = db.prepare('SELECT * FROM decks WHERE pool_id = ?').all(pool.id) as any[];
-      const email = userOf(req);
-      const me = (email && rows.find((r) => r.user_email === email)) || rows.find((r) => owns(req, r));
-      if (!me) throw new HttpError(403, 'Build and submit a deck for this pool to see results.');
-      if (!me.published) throw new HttpError(403, 'Submit your deck to unlock everyone else’s.');
+      resultsViewer(req, rows);
       // Each player's last submitted version (even if they're editing it again); saved builds stay private.
       const asSubmitted = (r: any): Deck => {
         const { builds: _b, ...d } = rowToDeck(r);
@@ -648,7 +645,65 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
       res.json({
         pool: { ...pool, decks: deckSummaries(pool.id) },
         decks: rows.filter((r) => r.published).map(asSubmitted),
+        comments: poolComments(pool.id),
       });
+    }),
+  );
+
+  // ---- comments on submitted decks -------------------------------------------------
+  /** The caller's deck in this pool; only players who have submitted can see (and discuss) results. */
+  function resultsViewer(req: Request, rows: any[]) {
+    const email = userOf(req);
+    const me = (email && rows.find((r) => r.user_email === email)) || rows.find((r) => owns(req, r));
+    if (!me) throw new HttpError(403, 'Build and submit a deck for this pool to see results.');
+    if (!me.published) throw new HttpError(403, 'Submit your deck to unlock everyone else’s.');
+    return me;
+  }
+  function poolComments(poolId: string): DeckComment[] {
+    return (
+      db
+        .prepare(
+          'SELECT c.*, d.player_name AS author_name FROM comments c JOIN decks d ON d.id = c.author_deck_id WHERE c.pool_id = ? ORDER BY c.created_at, c.rowid',
+        )
+        .all(poolId) as any[]
+    ).map((r) => ({ id: r.id, deckId: r.deck_id, authorDeckId: r.author_deck_id, authorName: r.author_name, text: r.text, createdAt: r.created_at }));
+  }
+
+  app.get(
+    '/api/pools/:poolId/comments',
+    wrap((req, res) => {
+      const pool = loadPool(req.params.poolId);
+      resultsViewer(req, db.prepare('SELECT * FROM decks WHERE pool_id = ?').all(pool.id) as any[]);
+      res.json(poolComments(pool.id));
+    }),
+  );
+
+  app.post(
+    '/api/pools/:poolId/comments',
+    wrap((req, res) => {
+      const pool = loadPool(req.params.poolId);
+      const rows = db.prepare('SELECT * FROM decks WHERE pool_id = ?').all(pool.id) as any[];
+      const me = resultsViewer(req, rows);
+      const target = rows.find((r) => r.id === req.body?.deckId && r.published);
+      if (!target) throw new HttpError(404, 'That deck isn’t in the results');
+      const text = typeof req.body?.text === 'string' ? req.body.text.replace(/\r\n/g, '\n').trim() : '';
+      if (!text) throw new HttpError(400, 'Write a comment first');
+      if (text.length > MAX_COMMENT) throw new HttpError(400, `Comments can be up to ${MAX_COMMENT} characters`);
+      const cid = id();
+      db.prepare('INSERT INTO comments (id, pool_id, deck_id, author_deck_id, text, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(cid, pool.id, target.id, me.id, text, now());
+      res.status(201).json(poolComments(pool.id).find((c) => c.id === cid));
+    }),
+  );
+
+  app.delete(
+    '/api/comments/:commentId',
+    wrap((req, res) => {
+      const c: any = db.prepare('SELECT * FROM comments WHERE id = ?').get(req.params.commentId);
+      if (!c) throw new HttpError(404, 'Comment not found');
+      const me = resultsViewer(req, db.prepare('SELECT * FROM decks WHERE pool_id = ?').all(c.pool_id) as any[]);
+      if (me.id !== c.author_deck_id && !isAdmin(req)) throw new HttpError(403, 'You can only delete your own comments');
+      db.prepare('DELETE FROM comments WHERE id = ?').run(c.id);
+      res.status(204).end();
     }),
   );
 

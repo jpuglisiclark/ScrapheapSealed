@@ -959,7 +959,7 @@ export default function Builder() {
                 value={nameDraft}
                 maxLength={MAX_POOL_NAME}
                 placeholder={UNTITLED_POOL}
-                // Box fits its text so the name reads as one phrase: John's [Friday Night] Pool
+                // Box fits its text so the name reads as one phrase: John's [Friday Night]
                 style={{ width: `calc(${Math.max(nameDraft.length, UNTITLED_POOL.length) + 1}ch + 1.2rem)` }}
                 aria-label="Pool name"
                 title="Name your pool"
@@ -973,7 +973,6 @@ export default function Builder() {
                   }
                 }}
               />
-              <span>Pool</span>
             </label>
           ) : (
             <span className="pool-title">{poolTitle(pool)}</span>

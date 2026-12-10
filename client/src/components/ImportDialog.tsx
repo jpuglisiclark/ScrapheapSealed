@@ -48,8 +48,7 @@ export function ImportDialog({ onImport, onClose, nameMissing }: { onImport: (te
       <form className="modal wide import-modal" role="dialog" aria-modal="true" aria-labelledby="import-title" onSubmit={submit}>
         <h2 id="import-title">Import a pool</h2>
         <p>
-          Paste a sealed pool exported from <b>MTG Arena</b> or <b>MTGO</b>. If it includes a deck (a deck plus a sideboard), your deck
-          starts out built that way.
+          Paste a sealed pool exported from <b>MTG Arena</b> or <b>MTGO</b>.
         </p>
         <textarea
           ref={areaRef}

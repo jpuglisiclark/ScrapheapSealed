@@ -132,6 +132,20 @@ export interface SavedBuild {
 }
 
 export const MAX_SAVED_BUILDS = 20;
+
+/** A comment on someone's submitted deck, on the results page. */
+export interface DeckComment {
+  id: string;
+  /** The deck being discussed. */
+  deckId: string;
+  /** The commenter's own deck in the pool (their name comes from it). */
+  authorDeckId: string;
+  authorName: string;
+  text: string;
+  createdAt: string;
+}
+
+export const MAX_COMMENT = 1000;
 export const MAX_BUILD_NAME = 40;
 
 /** Stored in the browser so a player can come back to their deck. */
@@ -141,19 +155,18 @@ export interface Identity {
   playerName: string;
 }
 
-/** What an unnamed pool is called; "Pool" is always added after the name. */
-export const UNTITLED_POOL = 'Untitled';
+/** What an unnamed pool is called. */
+export const UNTITLED_POOL = 'Untitled Pool';
 export const MAX_POOL_NAME = 40;
 
-/** Tidy a typed pool name: trim it, and drop a trailing "Pool" since one is always added. */
+/** Tidy a typed pool name. */
 export function cleanPoolName(raw: string): string {
-  return raw.trim().replace(/\s*\bpool$/i, '').trim().slice(0, MAX_POOL_NAME);
+  return raw.replace(/\s+/g, ' ').trim().slice(0, MAX_POOL_NAME);
 }
 
-/** "John's Friday Night" (or "James' Friday Night"). */
-/** "John’s Friday Night Pool" (or "James’ Untitled Pool"). */
+/** "John’s Friday Night" (or "James’ Untitled Pool" before it's named). */
 export function poolTitle(p: { createdBy: string; name: string | null }): string {
-  return `${possessive(p.createdBy)} ${p.name?.trim() || UNTITLED_POOL} Pool`;
+  return `${possessive(p.createdBy)} ${p.name?.trim() || UNTITLED_POOL}`;
 }
 
 /** "John’s" / "James’" */

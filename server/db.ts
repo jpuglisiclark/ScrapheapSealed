@@ -54,6 +54,18 @@ export function openDb(file: string): DB {
            WHERE submitted_at IS NOT NULL AND published IS NULL`);
   addColumn(db, 'pools', 'name', 'TEXT');
   addColumn(db, 'pools', 'creator_deck_id', 'TEXT');
+  // Comments on submitted decks, shown on the results page.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS comments (
+      id TEXT PRIMARY KEY,
+      pool_id TEXT NOT NULL REFERENCES pools(id) ON DELETE CASCADE,
+      deck_id TEXT NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+      author_deck_id TEXT NOT NULL REFERENCES decks(id) ON DELETE CASCADE,
+      text TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS comments_by_pool ON comments(pool_id, created_at);
+  `);
   // Signed-in players (Cloudflare Access): decks belong to an email.
   addColumn(db, 'decks', 'user_email', 'TEXT');
   db.exec(`

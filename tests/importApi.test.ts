@@ -36,7 +36,7 @@ describe('importing a pool', () => {
     expect(r).toMatchObject({ cardCount: 60, deckBuilt: true, deck: { playerName: 'Ann' } });
 
     const pool = (await request(app).get(`/api/pools/${r.id}`).expect(200)).body;
-    expect(pool).toMatchObject({ boosterType: 'imported', packCount: 0, createdBy: 'Ann', creatorDeckId: r.deck.deckId, name: 'Thursday Sealed' });
+    expect(pool).toMatchObject({ boosterType: 'imported', packCount: 0, createdBy: 'Ann', creatorDeckId: r.deck.deckId, name: 'Thursday Sealed Pool' });
     expect(pool.cards).toHaveLength(60); // basics aren't part of the pool
     expect(pool.cards.some((c: any) => c.name === 'Plains' || c.name === 'Island')).toBe(false);
 

@@ -47,9 +47,9 @@ describe('API', () => {
     await request(app).put(`/api/pools/${poolId}`).set('x-deck-token', bob.token).send({ name: 'Bob was here' }).expect(403);
     await request(app).put(`/api/pools/${poolId}`).send({ name: 'No token' }).expect(403);
     await request(app).put(`/api/pools/${poolId}`).set('x-deck-token', ann.token).send({ name: '   ' }).expect(400);
-    await request(app).put(`/api/pools/${poolId}`).set('x-deck-token', ann.token).send({ name: 'Pool' }).expect(400);
+    
     const renamed = await request(app).put(`/api/pools/${poolId}`).set('x-deck-token', ann.token).send({ name: '  Friday Night Pool ' }).expect(200);
-    expect(renamed.body.name).toBe('Friday Night');
+    expect(renamed.body.name).toBe('Friday Night Pool');
 
     // Can't edit someone else's deck
     await request(app).put(`/api/decks/${ann.deckId}`).set('x-deck-token', bob.token).send({ main: [] }).expect(403);
@@ -99,7 +99,7 @@ describe('API', () => {
 
     const list = (await request(app).get('/api/pools').expect(200)).body;
     expect(list.map((p: any) => p.createdBy)).toEqual(['Cy', 'Ann']);
-    expect(list.map((p: any) => p.name)).toEqual([null, 'Friday Night']);
+    expect(list.map((p: any) => p.name)).toEqual([null, 'Friday Night Pool']);
     expect(list[1].creatorDeckId).toBe(ann.deckId);
 
     // Only the creator can delete a pool; it takes everyone's decks with it.
@@ -250,5 +250,34 @@ describe('API', () => {
     await put(ann, { submitted: true, rating: 7 }).expect(200);
     seen = (await results(bob).expect(200)).body.decks.find((d: any) => d.id === ann.deckId);
     expect([seen.main, seen.notes, seen.rating]).toEqual([uids.slice(1, 41), 'v2 draft', 7]);
+  });
+
+  it('lets players who submitted comment on submitted decks', async () => {
+    const { app } = setup();
+    const { id } = (await request(app).post('/api/pools').send({ createdBy: 'Ann' }).expect(201)).body;
+    const join = async (n: string) => (await request(app).post(`/api/pools/${id}/decks`).send({ playerName: n }).expect(201)).body;
+    const [ann, bob, cat] = [await join('Ann'), await join('Bob'), await join('Cat')];
+    const uids = (await request(app).get(`/api/pools/${id}`)).body.cards.map((c: any) => c.uid);
+    for (const who of [ann, bob]) await request(app).put(`/api/decks/${who.deckId}`).set('x-deck-token', who.token).send({ main: uids.slice(0, 40), submitted: true, rating: 5 }).expect(200);
+    const post = (who: any, body: any) => request(app).post(`/api/pools/${id}/comments`).set('x-deck-token', who.token).send(body);
+
+    const c1 = (await post(bob, { deckId: ann.deckId, text: '  Love the splash  ' }).expect(201)).body;
+    expect(c1).toMatchObject({ deckId: ann.deckId, authorDeckId: bob.deckId, authorName: 'Bob', text: 'Love the splash' });
+    await post(ann, { deckId: ann.deckId, text: 'Thanks!' }).expect(201);
+    await post(cat, { deckId: ann.deckId, text: 'Not submitted yet' }).expect(403); // results are locked for Cat
+    await post(bob, { deckId: cat.deckId, text: 'Cat has no submitted deck' }).expect(404);
+    await post(bob, { deckId: ann.deckId, text: '   ' }).expect(400);
+    await post(bob, { deckId: ann.deckId, text: 'x'.repeat(1001) }).expect(400);
+
+    const results = (await request(app).get(`/api/pools/${id}/results`).set('x-deck-token', ann.token).expect(200)).body;
+    expect(results.comments.map((c: any) => `${c.authorName}: ${c.text}`)).toEqual(['Bob: Love the splash', 'Ann: Thanks!']);
+
+    await request(app).delete(`/api/comments/${c1.id}`).set('x-deck-token', ann.token).expect(403); // not Ann's comment
+    await request(app).delete(`/api/comments/${c1.id}`).set('x-deck-token', bob.token).expect(204);
+    const after = (await request(app).get(`/api/pools/${id}/comments`).set('x-deck-token', bob.token).expect(200)).body;
+    expect(after.map((c: any) => c.text)).toEqual(['Thanks!']);
+
+    // Deleting the pool removes its comments too.
+    await request(app).delete(`/api/pools/${id}`).set('x-deck-token', ann.token).expect(204);
   });
 });
