@@ -1138,12 +1138,6 @@ export default function Builder() {
         </div>
       </div>
 
-      {locked && (
-        <div className="callout">
-          Your deck is submitted and visible to others who’ve submitted. If you choose Edit, this version stays in the results until you submit again.
-        </div>
-      )}
-
       <div className="builder-body">
         <div className="table-wrap">
         <div className="table" ref={tableRef} style={tableH && window.innerWidth > 980 ? { height: Math.max(420, tableH + extraH) } : undefined}>
