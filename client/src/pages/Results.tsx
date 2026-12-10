@@ -128,6 +128,30 @@ export function ResultsPanel({ poolId, title, isCreator, deckCount, onDeleted }:
   const [comments, setComments] = useState<DeckComment[]>([]);
   const [error, setError] = useState<{ status: number; message: string } | null>(null);
   const [dialog, confirmInApp] = useConfirm();
+
+  // New comments show up live: check every few seconds while this page is open and visible
+  // (and straight away when the tab comes back into view).
+  const loaded = !!data;
+  useEffect(() => {
+    if (!loaded || !me) return;
+    let stopped = false;
+    const refresh = () => {
+      if (document.hidden) return;
+      api
+        .comments(poolId, me.token)
+        .then((cs) => {
+          if (!stopped) setComments((prev) => (JSON.stringify(prev) === JSON.stringify(cs) ? prev : cs));
+        })
+        .catch(() => {});
+    };
+    const timer = setInterval(refresh, 5000);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  }, [poolId, loaded, me?.token]); // eslint-disable-line react-hooks/exhaustive-deps
   const [reopening, setReopening] = useState(false);
   const nav = useNavigate();
 
