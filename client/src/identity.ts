@@ -58,6 +58,15 @@ export function markOpened(poolId: string) {
   notifyPoolsChanged();
 }
 
+/** Submitted decks this browser is editing again: they keep a tab in the top bar until resubmitted. */
+export const getEditing = () => read<string[]>('st:editing', []);
+export function setEditingFlag(poolId: string, on: boolean) {
+  const list = getEditing();
+  if (on === list.includes(poolId)) return;
+  write('st:editing', on ? [...list, poolId] : list.filter((id) => id !== poolId));
+  notifyPoolsChanged();
+}
+
 /** Hide a pool's tab from the top bar (the pool itself is untouched). */
 export function closeTab(poolId: string) {
   write('st:closedTabs', [...new Set([...getClosedTabs(), poolId])]);

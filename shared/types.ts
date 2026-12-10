@@ -100,7 +100,7 @@ export interface PoolListItem {
   setName: string;
   createdBy: string;
   createdAt: string;
-  players: { deckId: string; playerName: string; submitted: boolean; inResults: boolean }[];
+  players: { deckId: string; playerName: string; submitted: boolean; inResults: boolean; /** submitted, then changed without resubmitting */ editing: boolean }[];
   /** The creator's deck (only its owner can rename or delete the pool). */
   creatorDeckId: string | null;
 }

@@ -317,7 +317,7 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
     '/api/pools',
     wrap((_req, res) => {
       const pools = db.prepare('SELECT id, name, set_code, set_name, created_by, created_at, creator_deck_id FROM pools ORDER BY created_at DESC LIMIT 200').all() as any[];
-      const decks = db.prepare('SELECT id, pool_id, player_name, submitted_at, published IS NOT NULL AS in_results FROM decks ORDER BY created_at').all() as any[];
+      const decks = db.prepare('SELECT id, pool_id, player_name, submitted_at, main, basics, notes, published, published IS NOT NULL AS in_results FROM decks ORDER BY created_at').all() as any[];
       const out: PoolListItem[] = pools.map((p) => ({
         id: p.id,
         name: p.name ?? null,
@@ -325,7 +325,7 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
         setName: p.set_name,
         createdBy: p.created_by,
         createdAt: p.created_at,
-        players: decks.filter((d) => d.pool_id === p.id).map((d) => ({ deckId: d.id, playerName: d.player_name, submitted: !!d.submitted_at, inResults: !!d.in_results })),
+        players: decks.filter((d) => d.pool_id === p.id).map((d) => ({ deckId: d.id, playerName: d.player_name, submitted: !!d.submitted_at, inResults: !!d.in_results, editing: !!d.submitted_at && changedSinceSubmit(d) })),
         creatorDeckId: p.creator_deck_id ?? null,
       }));
       res.json(out);

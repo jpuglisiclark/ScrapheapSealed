@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api.ts';
-import { getIdentity, markOpened, notifyPoolsChanged } from '../identity.ts';
+import { setEditingFlag, getIdentity, markOpened, notifyPoolsChanged } from '../identity.ts';
 import { COLORS, COLOR_NAMES, MAX_POOL_NAME, UNTITLED_POOL, cleanPoolName, possessive, poolTitle, shareUrl, type Color, type Layout, type PoolCard, type PoolWithDecks, type SavedBuild, MAX_SAVED_BUILDS } from '../../../shared/types.ts';
 import { BASIC_NAMES, basicsCount, cardColors, curveBucket, isCreature, isLand, totalPips } from '../../../shared/cards.ts';
 import { useRating } from '../components/RatingDialog.tsx';
@@ -331,6 +331,8 @@ export default function Builder() {
   // Editing a deck that's already submitted: it stays submitted (and in the results as it was)
   // until it's submitted again.
   const [editing, setEditing] = useState(false);
+  // Whether the deck differs from the submitted version (kept up to date by the autosave).
+  const changedRef = useRef(false);
   const [params, setParams] = useSearchParams();
   const [builds, setBuilds] = useState<SavedBuild[]>([]);
   // The saved build last loaded or saved (remembered per deck in this browser).
@@ -393,6 +395,7 @@ export default function Builder() {
         markOpened(poolId);
         setMeta({ playerName: d.playerName, notes: d.notes, submittedAt: d.submittedAt, rating: d.rating });
         // Came from "Edit my deck", or left earlier with changes not yet submitted.
+        changedRef.current = !!d.changedSinceSubmit;
         if (d.submittedAt && (params.get('edit') === '1' || d.changedSinceSubmit)) setEditing(true);
         if (params.has('edit')) setParams({}, { replace: true });
         const l = reconcileLayout(p, d.main, d.basics, d.layout);
@@ -445,6 +448,7 @@ export default function Builder() {
       return;
     }
     if (meta.submittedAt && !editing) return;
+    changedRef.current = true;
     setSave('pending');
     const update = { main: mainFromLayout(layout), basics: basicsFromLayout(layout), layout, notes: meta.notes };
     unsaved.current = { deckId: me.deckId, token: me.token, update };
@@ -453,7 +457,10 @@ export default function Builder() {
       setSave('saving');
       api
         .saveDeck(me.deckId, me.token, update)
-        .then(() => setSave('saved'))
+        .then((d) => {
+          changedRef.current = !!d.changedSinceSubmit;
+          setSave('saved');
+        })
         .catch(() => setSave('error'));
     }, 600);
     return () => clearTimeout(t);
@@ -484,6 +491,17 @@ export default function Builder() {
       return { match: null, error: e instanceof SearchError ? e.message : 'Couldn’t read that search' };
     }
   }, [search]);
+
+  // Editing a submitted deck keeps the pool's tab in the top bar; leaving without having
+  // changed anything drops it again.
+  const editingSubmitted = editing && !!meta?.submittedAt;
+  useEffect(() => {
+    if (!editingSubmitted) return;
+    setEditingFlag(poolId, true);
+    return () => {
+      if (!changedRef.current) setEditingFlag(poolId, false);
+    };
+  }, [editingSubmitted, poolId]);
 
   if (!me) return <Navigate to={`/p/${poolId}`} replace />;
   if (error) return <main className="page"><div className="error">{error}</div></main>;
@@ -837,6 +855,8 @@ export default function Builder() {
       );
       if (submitted) {
         await saveSubmissionAsBuild();
+        changedRef.current = false;
+        setEditingFlag(poolId, false);
         notifyPoolsChanged();
         nav(`/pools/${poolId}`);
         return;

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { api } from '../api.ts';
-import { POOLS_CHANGED, closeTab, getClosedTabs, getIdentity, getOpened } from '../identity.ts';
+import { POOLS_CHANGED, closeTab, getClosedTabs, getEditing, getIdentity, getOpened } from '../identity.ts';
 import { poolTitle, type PoolListItem } from '../../../shared/types.ts';
 
 interface OpenPool {
@@ -13,19 +13,23 @@ interface OpenPool {
 }
 
 /**
- * Pools this browser has open and hasn't submitted a deck for yet. Once a deck is
- * submitted the pool drops out of here and lives only in Past Pools.
+ * Pools this browser has open and hasn't submitted a deck for yet, or is editing a submitted
+ * deck in. Once a deck is (re)submitted the pool drops out of here and lives only in Past Pools.
  */
-function openPools(all: PoolListItem[]): OpenPool[] {
+function openPools(all: PoolListItem[], pathname: string): OpenPool[] {
   const opened = getOpened();
   const closed = new Set(getClosedTabs());
+  const editing = new Set(getEditing());
   const out: OpenPool[] = [];
   for (const p of all) {
     if (closed.has(p.id)) continue;
     const me = getIdentity(p.id);
     const myDeck = me && p.players.find((x) => x.deckId === me.deckId);
     if (myDeck) {
-      if (!myDeck.submitted) out.push({ id: p.id, title: poolTitle(p), to: `/p/${p.id}/build`, openedAt: opened[p.id] ?? Date.parse(p.createdAt) });
+      // A submitted deck keeps its tab while it has unsubmitted changes, or while it's being
+      // edited right now (the flag alone could be stale after a reload, so the route must match).
+      const editingNow = editing.has(p.id) && pathname.startsWith(`/p/${p.id}/build`);
+      if (!myDeck.submitted || myDeck.editing || editingNow) out.push({ id: p.id, title: poolTitle(p), to: `/p/${p.id}/build`, openedAt: opened[p.id] ?? Date.parse(p.createdAt) });
     } else if (opened[p.id]) {
       out.push({ id: p.id, title: poolTitle(p), to: `/p/${p.id}`, openedAt: opened[p.id] });
     }
@@ -43,7 +47,7 @@ export function OpenPoolTabs() {
     const load = () =>
       api
         .pools()
-        .then((all) => live && setPools(openPools(all)))
+        .then((all) => live && setPools(openPools(all, pathname)))
         .catch(() => {});
     load();
     window.addEventListener(POOLS_CHANGED, load);
