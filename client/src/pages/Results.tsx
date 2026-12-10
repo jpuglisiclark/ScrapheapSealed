@@ -264,8 +264,6 @@ export function ResultsPanel({ poolId, title, isCreator, deckCount, onDeleted }:
         <ColorBars title="Splashed colors" counts={cmp.colors.map((c) => ({ color: c.color, count: c.splash }))} n={n} />
       </div>
 
-      {n === 1 && <div className="callout">You’re the first to submit. As others finish, their decks and the comparisons will show up here.</div>}
-
       <section>
         <div className="section-head">
           <h2>The decks</h2>
