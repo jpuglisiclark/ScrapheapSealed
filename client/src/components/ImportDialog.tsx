@@ -47,9 +47,6 @@ export function ImportDialog({ onImport, onClose, nameMissing }: { onImport: (te
     <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && !busy && onClose()}>
       <form className="modal wide import-modal" role="dialog" aria-modal="true" aria-labelledby="import-title" onSubmit={submit}>
         <h2 id="import-title">Import a pool</h2>
-        <p>
-          Paste a sealed pool exported from <b>MTG Arena</b> or <b>MTGO</b>.
-        </p>
         <textarea
           ref={areaRef}
           className="import-text"
