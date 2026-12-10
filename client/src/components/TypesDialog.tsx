@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { typeBreakdown } from '../../../shared/cards.ts';
 
-/** "Detailed Card Types": how many of each card type and creature type are in the deck (or the whole pool). */
+/** "Details": how many of each card type and creature type are in the deck (or the whole pool). */
 export function TypesDialog({ deck, pool, onClose }: { deck: { typeLine: string }[]; pool: { typeLine: string }[]; onClose: () => void }) {
   const [scope, setScope] = useState<'deck' | 'pool'>('deck');
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -24,7 +24,7 @@ export function TypesDialog({ deck, pool, onClose }: { deck: { typeLine: string 
     <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal types-modal" role="dialog" aria-modal="true" aria-labelledby="types-title">
         <div className="types-head">
-          <h2 id="types-title">Detailed Card Types</h2>
+          <h2 id="types-title">Details</h2>
           <div className="seg" role="group" aria-label="Count cards in">
             <button type="button" className={scope === 'deck' ? 'on' : ''} aria-pressed={scope === 'deck'} onClick={() => setScope('deck')}>
               Deck

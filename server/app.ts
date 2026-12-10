@@ -122,6 +122,13 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
   }
 
   // ---- data access -------------------------------------------------------
+  /** The deck differs from the version last submitted (which is what the results show). */
+  function changedSinceSubmit(r: any): boolean {
+    if (!r.published) return false;
+    const p = JSON.parse(r.published);
+    const sameList = (a: string[], b: string[]) => a.length === b.length && [...a].sort().join() === [...b].sort().join();
+    return !sameList(JSON.parse(r.main), p.main ?? []) || JSON.stringify(JSON.parse(r.basics)) !== JSON.stringify(p.basics) || (r.notes ?? '') !== (p.notes ?? '');
+  }
   const rowToDeck = (r: any): Deck => ({
     id: r.id,
     poolId: r.pool_id,
@@ -132,6 +139,7 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
     layout: r.layout ? JSON.parse(r.layout) : null,
     rating: r.rating ?? null,
     builds: r.builds ? JSON.parse(r.builds) : [],
+    changedSinceSubmit: changedSinceSubmit(r),
     submittedAt: r.submitted_at,
     updatedAt: r.updated_at,
   });
@@ -552,10 +560,8 @@ export function createApp({ db, cards, staticDir, setCacheMs = 7 * 24 * 3600 * 1
       const body = req.body ?? {};
       const submit: boolean | undefined = body.submitted;
 
-      if (deck.submittedAt && submit !== false && (body.main || body.basics || body.layout)) {
-        throw new HttpError(409, 'Deck is submitted. Reopen it to make changes.');
-      }
-
+      // A submitted deck can be edited: it stays submitted, and the results keep showing the
+      // version last submitted (`published`) until it's submitted again.
       let main = deck.main;
       if (body.main !== undefined) {
         if (!Array.isArray(body.main)) throw new HttpError(400, 'main must be a list');

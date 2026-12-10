@@ -80,8 +80,13 @@ describe('API', () => {
     await request(app).put(`/api/decks/${ann.deckId}`).set('x-deck-token', ann.token).send({ submitted: true, rating: 11 }).expect(400);
     const sub = await request(app).put(`/api/decks/${ann.deckId}`).set('x-deck-token', ann.token).send({ submitted: true, rating: 7 }).expect(200);
     expect(sub.body.rating).toBe(7);
-    // Submitted decks are locked against edits until reopened
-    await request(app).put(`/api/decks/${ann.deckId}`).set('x-deck-token', ann.token).send({ main: [] }).expect(409);
+    expect(sub.body.changedSinceSubmit).toBe(false);
+    // A submitted deck can be edited without un-submitting it; the results keep the submitted version.
+    const edited = (await request(app).put(`/api/decks/${ann.deckId}`).set('x-deck-token', ann.token).send({ main: [] }).expect(200)).body;
+    expect(edited.submittedAt).toBe(sub.body.submittedAt);
+    expect(edited.changedSinceSubmit).toBe(true);
+    const restored = (await request(app).put(`/api/decks/${ann.deckId}`).set('x-deck-token', ann.token).send({ main: sub.body.main }).expect(200)).body;
+    expect(restored.changedSinceSubmit).toBe(false);
 
     const results = (await request(app).get(`/api/pools/${poolId}/results`).set('x-deck-token', ann.token).expect(200)).body;
     expect(results.decks.map((d: any) => d.playerName)).toEqual(['Ann']); // Bob hasn't submitted

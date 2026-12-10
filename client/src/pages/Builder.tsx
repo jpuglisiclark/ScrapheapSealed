@@ -1,8 +1,8 @@
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
+import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api.ts';
 import { getIdentity, markOpened, notifyPoolsChanged } from '../identity.ts';
-import { COLORS, COLOR_NAMES, MAX_POOL_NAME, UNTITLED_POOL, cleanPoolName, possessive, poolTitle, shareUrl, type Color, type Layout, type PoolCard, type PoolWithDecks, type SavedBuild } from '../../../shared/types.ts';
+import { COLORS, COLOR_NAMES, MAX_POOL_NAME, UNTITLED_POOL, cleanPoolName, possessive, poolTitle, shareUrl, type Color, type Layout, type PoolCard, type PoolWithDecks, type SavedBuild, MAX_SAVED_BUILDS } from '../../../shared/types.ts';
 import { BASIC_NAMES, basicsCount, cardColors, curveBucket, isCreature, isLand, totalPips } from '../../../shared/cards.ts';
 import { useRating } from '../components/RatingDialog.tsx';
 import {
@@ -328,6 +328,10 @@ export default function Builder() {
   const [pool, setPool] = useState<PoolWithDecks | null>(null);
   const [meta, setMeta] = useState<DeckMeta | null>(null);
   const [layout, setLayout] = useState<Layout | null>(null);
+  // Editing a deck that's already submitted: it stays submitted (and in the results as it was)
+  // until it's submitted again.
+  const [editing, setEditing] = useState(false);
+  const [params, setParams] = useSearchParams();
   const [builds, setBuilds] = useState<SavedBuild[]>([]);
   // The saved build last loaded or saved (remembered per deck in this browser).
   const [currentBuildId, setCurrentBuildIdState] = useState<string | null>(null);
@@ -388,6 +392,9 @@ export default function Builder() {
         setNameDraft(p.name ?? '');
         markOpened(poolId);
         setMeta({ playerName: d.playerName, notes: d.notes, submittedAt: d.submittedAt, rating: d.rating });
+        // Came from "Edit my deck", or left earlier with changes not yet submitted.
+        if (d.submittedAt && (params.get('edit') === '1' || d.changedSinceSubmit)) setEditing(true);
+        if (params.has('edit')) setParams({}, { replace: true });
         const l = reconcileLayout(p, d.main, d.basics, d.layout);
         setLayout(l);
         const saved = d.builds ?? [];
@@ -437,7 +444,7 @@ export default function Builder() {
       loaded.current = true;
       return;
     }
-    if (meta.submittedAt) return;
+    if (meta.submittedAt && !editing) return;
     setSave('pending');
     const update = { main: mainFromLayout(layout), basics: basicsFromLayout(layout), layout, notes: meta.notes };
     unsaved.current = { deckId: me.deckId, token: me.token, update };
@@ -482,7 +489,7 @@ export default function Builder() {
   if (error) return <main className="page"><div className="error">{error}</div></main>;
   if (!pool || !meta || !layout) return <main className="page"><p className="muted">Loading your pool…</p></main>;
 
-  const locked = !!meta.submittedAt;
+  const locked = !!meta.submittedAt && !editing;
   const isCreator = !!me && pool.creatorDeckId === me.deckId;
   const deckUids = layout.deck.flat();
   const mainCards = mainFromLayout(layout).map(getCard);
@@ -812,9 +819,11 @@ export default function Builder() {
       });
       return;
     }
-    let rating: number | undefined;
-    if (submitted) {
-      const r = await askRating(meta.rating);
+    // The pool is rated once, on the first submit; after that the rating next to the Submit
+    // button is used (and can be changed there).
+    let rating: number | undefined = meta.rating ?? undefined;
+    if (submitted && meta.rating === null) {
+      const r = await askRating(null);
       if (r === null) return; // cancelled: stay in the builder, not submitted
       rating = r;
     }
@@ -827,6 +836,8 @@ export default function Builder() {
         submitted ? { main: mainFromLayout(layout), basics: basicsFromLayout(layout), layout, notes: meta.notes, rating, submitted } : { submitted },
       );
       if (submitted) {
+        await saveSubmissionAsBuild();
+        notifyPoolsChanged();
         nav(`/pools/${poolId}`);
         return;
       }
@@ -909,6 +920,60 @@ export default function Builder() {
     }
   }
 
+  /** Change the pool rating (after the first submit); used when the deck is next submitted. */
+  async function changeRating(r: number) {
+    setMeta({ ...meta!, rating: r });
+    try {
+      await api.saveDeck(me!.deckId, me!.token, { rating: r });
+    } catch {
+      /* sent again with the next submit */
+    }
+  }
+
+  /**
+   * Every submission is kept as a saved build: the build being worked on is updated, or a new
+   * "Submission N" build is added (unless the deck is already saved exactly as some build).
+   */
+  async function saveSubmissionAsBuild() {
+    if (!layout || !meta) return;
+    if (builds.some((b) => sameLayout(b.layout, layout) && b.notes === meta.notes)) return;
+    const snap = { layout, notes: meta.notes, savedAt: new Date().toISOString() };
+    let next: SavedBuild[];
+    if (currentBuild) next = builds.map((b) => (b.id === currentBuild.id ? { ...b, ...snap } : b));
+    else if (builds.length < MAX_SAVED_BUILDS) {
+      let n = 1;
+      while (builds.some((b) => b.name.toLowerCase() === `submission ${n}`)) n++;
+      next = [...builds, { id: Math.random().toString(36).slice(2, 12), name: `Submission ${n}`, ...snap }];
+    } else return;
+    try {
+      const stored = await storeBuilds(next);
+      setCurrentBuildId((currentBuild ? stored.find((b) => b.id === currentBuild.id) : stored[stored.length - 1])?.id ?? null);
+    } catch {
+      /* the submission itself went through */
+    }
+  }
+
+  /** Start a fresh build: every card back in the sideboard, no notes. */
+  async function newBuild() {
+    const unsaved = deckUids.length > 0 && !builds.some((x) => sameLayout(x.layout, layout));
+    if (unsaved || buildModified) {
+      const ok = await confirmInApp({
+        title: 'Start a new build?',
+        message: currentBuild
+          ? `Your changes to “${currentBuild.name}” haven’t been saved to it. Save the build first to keep them.`
+          : 'Your current deck isn’t saved as a build. Save it first to keep it.',
+        confirmLabel: 'Start new build',
+      });
+      if (!ok) return;
+    }
+    let next: Layout = { deck: [], side: layout!.side };
+    for (const u of deckUids) if (!isBasicId(u)) next = placeCard(next, 'side', getCard(u), sideMode, getCard);
+    setLayout(next);
+    setMeta({ ...meta!, notes: '' });
+    setSelected(new Set());
+    setCurrentBuildId(null);
+  }
+
   async function ensureNamed(action: string): Promise<boolean> {
     if (!isCreator) return true;
     if (await saveName()) return true;
@@ -977,10 +1042,7 @@ export default function Builder() {
           ) : (
             <span className="pool-title">{poolTitle(pool)}</span>
           )}
-          <span className="muted">
-            building as <b>{meta.playerName}</b>
-          </span>
-          <CopyButton text={poolUrl} label="Copy pool link" className="btn" />
+          <CopyButton text={poolUrl} label="Share Pool" className="btn" />
           <div className="card-search">
             <input
               type="search"
@@ -1031,13 +1093,27 @@ export default function Builder() {
           <span className={`save-state ${save}`}>{locked ? 'Submitted' : saveLabel}</span>
           {locked ? (
             <>
-              <button className="btn" onClick={() => setSubmitted(false)}>Edit</button>
+              <button className="btn" onClick={() => setEditing(true)}>Edit</button>
               <Link className="btn primary" to={`/pools/${poolId}`}>Compare decks →</Link>
             </>
           ) : (
-            <button className="btn primary" onClick={() => setSubmitted(true)} disabled={save === 'saving'}>
-              Submit deck
-            </button>
+            <>
+              {meta.rating !== null && (
+                <label className="rating-pick" title="Your rating of this pool (shown in the results)">
+                  Pool rating
+                  <select value={meta.rating} onChange={(e) => changeRating(Number(e.target.value))}>
+                    {Array.from({ length: 10 }, (_, i) => i + 1).map((n) => (
+                      <option key={n} value={n}>
+                        {n}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              )}
+              <button className="btn primary" onClick={() => setSubmitted(true)} disabled={save === 'saving'}>
+                {editing ? 'Resubmit deck' : 'Submit deck'}
+              </button>
+            </>
           )}
         </div>
       </div>
@@ -1045,6 +1121,11 @@ export default function Builder() {
       {locked && (
         <div className="callout">
           Your deck is submitted and visible to others who’ve submitted. If you choose Edit, this version stays in the results until you submit again.
+        </div>
+      )}
+      {editing && meta.submittedAt && (
+        <div className="callout">
+          You’re editing your submitted deck. Everyone still sees the version you submitted until you resubmit.
         </div>
       )}
 
@@ -1068,6 +1149,7 @@ export default function Builder() {
                   canLoad={!locked}
                   cardCount={(b) => b.layout.deck.flat().length}
                   onSave={saveBuild}
+                  onNew={newBuild}
                   onLoad={loadBuild}
                   onDelete={deleteBuild}
                 />
@@ -1177,7 +1259,7 @@ export default function Builder() {
               <div><dt>Avg. mana value</dt><dd>{avgCmc.toFixed(2)}</dd></div>
             </dl>
             <button type="button" className="btn small types-btn" onClick={() => setShowTypes(true)}>
-              Detailed Card Types
+              Details
             </button>
           </section>
 

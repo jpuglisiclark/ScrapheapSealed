@@ -158,7 +158,7 @@ function ThreadDialog({ comments, myDeckId, deckOwner, onPost, onDelete, onClose
     <div className="modal-backdrop" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="modal thread-modal" role="dialog" aria-modal="true" aria-labelledby="thread-title">
         <div className="thread-head">
-          <h2 id="thread-title">Comments on {deckOwner}</h2>
+          <h2 id="thread-title">Comments</h2>
           <button type="button" className="btn small" onClick={onClose}>
             Close
           </button>

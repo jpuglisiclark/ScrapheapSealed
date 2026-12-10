@@ -20,6 +20,7 @@ export function BuildsMenu({
   canLoad,
   cardCount,
   onSave,
+  onNew,
   onLoad,
   onDelete,
 }: {
@@ -31,6 +32,8 @@ export function BuildsMenu({
   canLoad: boolean;
   cardCount: (b: SavedBuild) => number;
   onSave: (name: string) => Promise<void>;
+  /** Clear the deck and start a fresh, unsaved build. */
+  onNew: () => void;
   onLoad: (b: SavedBuild) => void;
   onDelete: (b: SavedBuild) => void;
 }) {
@@ -123,13 +126,23 @@ export function BuildsMenu({
               {busy ? 'Saving…' : existing ? 'Update' : 'Save'}
             </button>
           </form>
-          <p className="muted small builds-hint">
-            {full
-              ? `You can save up to ${MAX_SAVED_BUILDS} builds. Delete one to save another.`
-              : existing
-                ? `Replaces the saved “${existing.name}” with your current deck.`
-                : 'Saves your current deck and notes. Your submitted deck doesn’t change.'}
-          </p>
+          {!existing && (
+            <p className="muted small builds-hint">
+              {full ? `You can save up to ${MAX_SAVED_BUILDS} builds. Delete one to save another.` : 'Saves your current deck and notes. Your submitted deck doesn’t change.'}
+            </p>
+          )}
+          <button
+            type="button"
+            className="btn small new-build"
+            disabled={!canLoad}
+            title={canLoad ? 'Clear the deck and start a new build' : 'Choose Edit to start a new build'}
+            onClick={() => {
+              setOpen(false);
+              onNew();
+            }}
+          >
+            + New Build
+          </button>
           {error && <p className="error small">{error}</p>}
           {builds.length > 0 && (
             <ul className="builds-list">

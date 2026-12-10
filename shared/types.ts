@@ -118,6 +118,8 @@ export interface Deck {
   rating: number | null;
   /** Builds the player saved to switch between while building (only sent to the deck's owner). */
   builds?: SavedBuild[];
+  /** Edited since it was last submitted (the results still show the submitted version). */
+  changedSinceSubmit?: boolean;
   submittedAt: string | null;
   updatedAt: string;
 }

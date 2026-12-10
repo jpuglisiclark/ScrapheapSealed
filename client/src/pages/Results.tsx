@@ -158,15 +158,8 @@ export function ResultsPanel({ poolId, title, isCreator, deckCount, onDeleted }:
   /** Reopen my submitted deck for editing and go to the builder. */
   async function editMyDeck() {
     if (!me) return;
-    // The submitted version stays in the results until the deck is submitted again.
-    setReopening(true);
-    try {
-      await api.saveDeck(me.deckId, me.token, { submitted: false });
-      nav(`/p/${poolId}/build`);
-    } catch (e: any) {
-      setReopening(false);
-      setError({ status: 0, message: e.message });
-    }
+    // The deck stays submitted (and in the results as it is) until it's submitted again.
+    nav(`/p/${poolId}/build?edit=1`);
   }
 
   useEffect(() => {
