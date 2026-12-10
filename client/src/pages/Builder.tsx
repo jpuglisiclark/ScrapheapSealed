@@ -1061,7 +1061,7 @@ export default function Builder() {
           ) : (
             <span className="pool-title">{poolTitle(pool)}</span>
           )}
-          <CopyButton text={poolUrl} label="Share Pool" className="btn" />
+          <CopyButton text={poolUrl} label="Share Pool" className="btn primary" />
           <div className="card-search">
             <input
               type="search"
