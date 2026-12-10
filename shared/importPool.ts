@@ -4,8 +4,8 @@
  * Supported:
  *  - MTG Arena exports: "Deck" / "Sideboard" sections, lines like
  *    "1 Card Name" or "1 Card Name (TRK) 123". "About" / "Name …" lines are skipped.
- *  - MTGO text exports: main deck lines, then a blank line, then the sideboard;
- *    or "SB: 2 Card Name" lines.
+ *  - MTGO text exports: the deck and the rest of the pool split by a blank line (in either
+ *    order: the block closest to 40 cards is the deck), or "SB: 2 Card Name" lines.
  *  - MTGO .dek files (XML): <Cards Quantity="1" Sideboard="false" Name="…" />
  *
  * The pool is every card in the deck and the sideboard. If the paste has a real deck
@@ -107,10 +107,15 @@ export function parsePoolImport(text: string): ParsedImport {
     // Arena (Deck/Sideboard) or MTGO with SB: lines. Loose lines before any header count as deck.
     result = { deck: [...blocks.flat(), ...deck], sideboard: side, hasDeck: true };
   } else {
-    // Plain MTGO text: main deck, blank line, sideboard. A single block is just the pool.
+    // Plain MTGO text: the deck and the rest of the pool, split by a blank line. MTGO exports
+    // don't agree on the order (a sealed pool's export puts the unused cards first), so the
+    // block closest to a 40-card deck is the deck. A single block is just the pool.
     const filled = blocks.filter((b) => b.length);
-    if (filled.length >= 2) result = { deck: filled[0], sideboard: filled.slice(1).flat(), hasDeck: true };
-    else result = { deck: [], sideboard: filled.flat(), hasDeck: false };
+    if (filled.length >= 2) {
+      const size = (b: ImportEntry[]) => b.reduce((n, e) => n + e.count, 0);
+      const deckAt = filled.reduce((best, b, i) => (Math.abs(size(b) - 40) < Math.abs(size(filled[best]) - 40) ? i : best), 0);
+      result = { deck: filled[deckAt], sideboard: filled.filter((_, i) => i !== deckAt).flat(), hasDeck: true };
+    } else result = { deck: [], sideboard: filled.flat(), hasDeck: false };
   }
 
   // A "deck" with no spells, or a single section far too big to be a 40-card deck, is

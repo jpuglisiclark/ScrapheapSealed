@@ -74,4 +74,17 @@ Sideboard
     expect(() => parsePoolImport('Deck\nShuttle Ace')).toThrow(/Couldn’t read this line: “Shuttle Ace”/);
     expect(() => parsePoolImport('500 Island\n\n1 Moopsy')).toThrow(/at most 400/);
   });
+
+  it('finds the deck in an MTGO text export whatever the order (the block closest to 40 cards)', () => {
+    const block = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `1 ${prefix} ${i}`).join('\n');
+    // MTGO sealed pool export: the unused cards first, then the 40-card deck.
+    const r = parsePoolImport(`${block('Spare', 50)}\n6 Mountain\n\n${block('Deck', 23)}\n17 Island\n`);
+    expect(r.hasDeck).toBe(true);
+    expect(r.deck.reduce((n, e) => n + e.count, 0)).toBe(40);
+    expect(r.deck[0].name).toBe('Deck 0');
+    expect(r.sideboard[0].name).toBe('Spare 0');
+    // Deck first, then the rest, still works.
+    const s = parsePoolImport(`${block('Deck', 23)}\n17 Island\n\n${block('Spare', 50)}`);
+    expect(s.deck[0].name).toBe('Deck 0');
+  });
 });
